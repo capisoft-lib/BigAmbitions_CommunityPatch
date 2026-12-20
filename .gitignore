@@ -1,0 +1,16 @@
+/dist/
+/.local/
+/obj/
+/bin/
+.vs/
+*.pdb
+*.dll
+*.zip
+*.exe
+*.user
+*.key
+*.snk
+*.pfx
+*.pem
+*.log
+__pycache__/

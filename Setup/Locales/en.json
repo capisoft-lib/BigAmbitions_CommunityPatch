@@ -1,0 +1,10 @@
+{
+  "cp_status_absent": "Startup module missing. Install the patch's Doorstop module.",
+  "cp_status_inactive": "Load protection is off",
+  "cp_status_active": "Load protection is on",
+  "cp_status_rejected": "Verification failed. Check the game log.",
+  "cp_status_pending": "Protection enabled. Restart the game.",
+  "cp_status_off": "Protection disabled. Restart the game.",
+  "cp_enable": "Enable protection on next launch",
+  "cp_disable": "Disable protection on next launch"
+}

@@ -1,0 +1,10 @@
+{
+  "cp_status_absent": "Module de démarrage absent. Installez le module Doorstop du patch.",
+  "cp_status_inactive": "Protection du chargement inactive",
+  "cp_status_active": "Protection du chargement active",
+  "cp_status_rejected": "Échec de la vérification. Vérifiez le journal du jeu.",
+  "cp_status_pending": "Activation enregistrée. Relancez le jeu.",
+  "cp_status_off": "Désactivation enregistrée. Relancez le jeu.",
+  "cp_enable": "Activer la protection au prochain démarrage",
+  "cp_disable": "Désactiver la protection au prochain démarrage"
+}
