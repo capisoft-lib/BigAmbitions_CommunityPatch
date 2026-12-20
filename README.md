@@ -6,13 +6,13 @@ This unofficial Windows x64 mod keeps **Continue**, **Load Game** and **New Game
 
 The published **v0.1.0** preview targets build **3682**, Unity 2022.3.62f2 Mono. It passed 39 standalone checks and 31 checks in an isolated Unity Editor project with the game assemblies. In that preview, errors keep the launch controls locked. Use a test profile.
 
-## Installing the 0.1.4 test build
+## Installing the 0.1.5 test build
 
-The signed **0.1.4** patch includes a loading window in all 22 game languages. The first progress bar tracks checks of all Workshop subscriptions, including disabled items. The second counts unique mods required at startup from the Workshop and local folders. A check mark in the first list means the check finished. An item marked **Disabled** stays disabled.
+The signed **0.1.5** patch includes a loading window in all 22 game languages. The first progress bar tracks checks of all Workshop subscriptions, including disabled items. The second counts unique mods required at startup from the Workshop and local folders. A check mark in the first list means the check finished. An item marked **Disabled** stays disabled.
 
-On success the launch controls unlock immediately. The report stays open until you select **Close**. Switch between **View subscriptions** and **View loaded mods** to compare the lists. If loading finishes with errors, review the failed mods before choosing **Continue anyway**. Playing without required mods may damage your save. A timeout never bypasses the check.
+When loading succeeds and the game can resume a save, the report shows a green **Continue** button with your character's name. It uses the game's own Continue action and compatibility checks. Switch between **View subscriptions** and **View loaded mods** to compare the lists, or select **Close** to dismiss the report. If loading finishes with errors, review the failed mods before choosing **Continue anyway**. Playing without required mods may damage your save. A timeout never bypasses the check.
 
-This build passed 86 standalone checks and 67 Unity checks. On build 3682, the local test covered 58 subscriptions and 37 startup mods. A second test installed the Workshop version from the in-game prompt with the local copy and previous loader removed. After a Steam restart, the log confirmed the signed Workshop patch in `StartupScene`, 59/59 subscriptions checked and 37/37 startup mods ready. Both tests stopped at the main menu.
+Version 0.1.5 passed 86 standalone checks and 82 Unity checks. The Unity fixture uses a simulated Continue action to verify click handling without opening a save. The previous 0.1.4 installation test on build 3682 covered 58 subscriptions with the local copy and 59 with the Workshop copy. Both launches reached the main menu with all 37 startup mods ready.
 
 For a Workshop test, subscribe, enable Community Patch in the Mods menu and close that menu. For local testing, copy the full `CommunityPatchSetup` directory to `ModsLocal` and launch Big Ambitions through Steam. Select **Install and enable** at the main menu, then **Quit game** and launch it again from Steam. **Later** at the first prompt leaves the game unchanged. The mod options offer the same installation if the dialog is unavailable.
 
@@ -57,14 +57,14 @@ The development build accepts `-DoorstopArchive` or `DOORSTOP_ARCHIVE` for offli
 
 ## Guide en français
 
-Correctif signé et installateur CommunityPatchSetup 0.1.4 pour Windows x64, Unity 2022.3.62f2 et Mono. La préversion publique 0.1.0 ne propose pas l’installation intégrée.
+Correctif signé et installateur CommunityPatchSetup 0.1.5 pour Windows x64, Unity 2022.3.62f2 et Mono. La préversion publique 0.1.0 ne propose pas l’installation intégrée.
 
 Pendant le chargement, seuls **Continuer**, **Charger** et **Nouvelle partie** sont bloqués. Un clic refusé ne se rejoue jamais tout seul. Le jeu garde ses règles sur la disponibilité des sauvegardes, les copies et les avertissements.
 
 1. La première barre compte les vérifications des abonnements au Workshop. Un mod peut être à la fois **Vérifié** et **Désactivé**.
 2. La seconde compte les mods actifs du Workshop et des dossiers locaux attendus au démarrage. Chaque mod compte une fois, même si plusieurs de ses composants doivent se charger.
 
-Une fois le chargement réussi, on peut lancer une partie sans fermer le bilan. Les boutons **Voir les abonnements** et **Voir les mods chargés** permettent de comparer les listes. **Fermer** masque le bilan. En cas d’échec, les erreurs restent visibles. Le bouton **Continuer malgré tout** permet de passer outre après la fin des tâches. Une sauvegarde peut être endommagée si un mod requis manque.
+Une fois le chargement réussi, le bouton vert **Continuer** reprend le nom du personnage et l’action du menu du jeu si une sauvegarde est disponible. Les boutons **Voir les abonnements** et **Voir les mods chargés** permettent de comparer les listes. **Fermer** masque le bilan. En cas d’échec, les erreurs restent visibles. Le bouton **Continuer malgré tout** permet de passer outre après la fin des tâches. Une sauvegarde peut être endommagée si un mod requis manque.
 
 ## Composants
 

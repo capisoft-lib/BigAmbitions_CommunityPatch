@@ -30,7 +30,11 @@ namespace CommunityPatch
         float manualUntil;
         string error;
         WindowText words;
-        Button proceed, switchList;
+        Button proceed, switchList, resume, nativeContinue;
+        TMP_Text nativeCaption;
+        TextMeshProUGUI resumeText;
+        Image primarySkin, secondarySkin;
+        Vector2 layoutSize;
         List<LoadProgress.Row> Rows => workshop ? progress.WorkshopRows : progress.Rows;
         TextMeshProUGUI proceedText;
         string displayedFailure;
@@ -53,8 +57,13 @@ namespace CommunityPatch
         void Start()
         {
             var menu = GetComponent<MainMenuController>();
-            Add(Control<Button>(menu,"continueButton"));
-            Add(Control<Button>(menu,"loadGameButton"));
+            nativeContinue = Control<Button>(menu,"continueButton");
+            var load = Control<Button>(menu,"loadGameButton");
+            Add(nativeContinue);
+            Add(load);
+            nativeCaption = nativeContinue.GetComponentInChildren<TMP_Text>(true);
+            primarySkin = nativeContinue.targetGraphic as Image;
+            secondarySkin = load.targetGraphic as Image;
             foreach (var button in menu.GetComponentsInChildren<Button>(true))
             {
                 if (button.name == "StartNewGameButton") { Add(button); continue; }
@@ -114,31 +123,78 @@ namespace CommunityPatch
 #pragma warning disable CS0618
             note.enableWordWrapping = true;
 #pragma warning restore CS0618
-            var surface = Box(layout,"ContinueAnyway",RGB(0x536d82),true);
-            proceed = surface.gameObject.AddComponent<Button>();
-            proceed.targetGraphic = surface;
-            proceed.navigation = new Navigation {mode=Navigation.Mode.None};
-            proceedText = Label(surface.rectTransform,"Action",14,Color.white,TextAlignmentOptions.Midline,true);
-            Place(proceedText.rectTransform,7,0,7,38);
+            proceed = ActionButton("ContinueAnyway",secondarySkin,RGB(0x536d82),out proceedText);
             proceed.onClick.AddListener(() => {
                 if (finished) { window.gameObject.SetActive(false); return; }
                 if (!failed || displayedFailure == null) return;
                 GameGuard.Accept(displayedFailure);
                 Refresh();
             });
-            var other = Box(layout,"SwitchList",RGB(0x4a5b6a),true);
-            switchList = other.gameObject.AddComponent<Button>();
-            switchList.targetGraphic = other;
-            switchList.navigation = new Navigation {mode=Navigation.Mode.None};
-            switchText = Label(other.rectTransform,"Action",14,Color.white,TextAlignmentOptions.Midline,true);
-            Place(switchText.rectTransform,7,0,7,38);
+            switchList = ActionButton("SwitchList",secondarySkin,RGB(0x4a5b6a),out switchText);
             switchList.onClick.AddListener(() => {
                 if (!finished) return;
                 workshop = !workshop;
                 offset = 0;
                 Render(false);
             });
+            resume = ActionButton("Continue",primarySkin,RGB(0x78b74c),out resumeText);
+            resume.onClick.AddListener(Resume);
             Refresh();
+        }
+
+        Button ActionButton(string name,Image skin,Color fallback,out TextMeshProUGUI caption)
+        {
+            var surface = Box(layout,name,fallback,true);
+            // Use the live menu's sliced artwork without cloning its event handlers or tooltip.
+            if (skin && skin.sprite)
+            {
+                surface.sprite = skin.sprite;
+                surface.type = skin.type;
+                surface.material = skin.material;
+                surface.color = skin.color;
+            }
+            var button = surface.gameObject.AddComponent<Button>();
+            button.targetGraphic = surface;
+            button.navigation = new Navigation {mode=Navigation.Mode.None};
+            caption = Label(surface.rectTransform,"Action",14,Color.white,TextAlignmentOptions.Midline,true);
+#pragma warning disable CS0618
+            caption.enableWordWrapping = true;
+#pragma warning restore CS0618
+            Place(caption.rectTransform,7,0,7,38);
+            return button;
+        }
+
+        static void MatchCorners(Button button,Image skin)
+        {
+            if (!skin || !skin.sprite) return;
+            // The panel has its own UI scale. Keep the sliced corners the same size on screen.
+            var surface = button.image;
+            float sourceScale = Mathf.Abs(skin.rectTransform.lossyScale.x);
+            if (sourceScale > 0)
+                surface.pixelsPerUnitMultiplier = skin.pixelsPerUnitMultiplier *
+                    Mathf.Abs(surface.rectTransform.lossyScale.x) / sourceScale;
+        }
+
+        string ResumeCaption()
+        {
+            if (!finished || !nativeContinue || !nativeContinue.isActiveAndEnabled ||
+                !nativeContinue.IsInteractable() || !nativeCaption) return null;
+            var text = nativeCaption.text;
+            return string.IsNullOrWhiteSpace(text) || text == "menu_continue" ? null : text;
+        }
+
+        void Resume()
+        {
+            if (!resume.isActiveAndEnabled || !finished) return;
+            // A reload or a change of save can happen between the last draw and this click.
+            if (GameGuard.Inspect(out _) != GateState.Ready || ResumeCaption() != resumeText.text)
+            {
+                Refresh();
+                return;
+            }
+            window.gameObject.SetActive(false);
+            // The game owns last-save selection and any compatibility confirmation.
+            nativeContinue.onClick.Invoke();
         }
 
         Meter MakeMeter(string key,float y)
@@ -293,7 +349,8 @@ namespace CommunityPatch
             var locale = WindowText.For(LocalizorManager.LoadedLocale);
             if (finished && ready)
             {
-                if (locale != words && window.gameObject.activeSelf)
+                if (window.gameObject.activeSelf && (locale != words || layoutSize != view.rect.size ||
+                    (ResumeCaption() ?? "") != resumeText.text))
                 {
                     words = locale;
                     Render(false);
@@ -334,6 +391,9 @@ namespace CommunityPatch
                 offset = Math.Max(0,index-visible/2);
             }
             offset = Mathf.Clamp(offset,0,total-visible);
+            string captionForSave = ResumeCaption();
+            resumeText.text = captionForSave ?? "";
+            resume.gameObject.SetActive(captionForSave != null);
             Layout(slow || failed);
             title.text = finished ? words.Ready.ToUpperInvariant() : words.Title;
             step.text = failed ? words.Failed : finished ? words.Complete
@@ -356,6 +416,7 @@ namespace CommunityPatch
 
         void Layout(bool showNote)
         {
+            layoutSize = view.rect.size;
             float scale = Mathf.Max(.1f,view.rect.height/768f);
             float l = left ? left.rect.width : 0;
             float r = news ? -news.offsetMin.x : 0;
@@ -373,8 +434,17 @@ namespace CommunityPatch
             Place(step.rectTransform,0,0,17,36,95);
             Place(viewport,17,Top,17,visible*RowHeight);
             Place(note.rectTransform,21,height-(failed ? 107 : 55),21,43);
-            Place((RectTransform)proceed.transform,0,height-56,21,38,finished ? 105 : 235);
-            Place((RectTransform)switchList.transform,21,height-56,Mathf.Max(138,width-259),38);
+            float y = height-56;
+            float gap = Mathf.Lerp(8,16,Mathf.InverseLerp(370,628,width));
+            float available = width-42-2*gap;
+            float closeWidth = resume.gameObject.activeSelf ? available*.19f : 105;
+            float listWidth = resume.gameObject.activeSelf ? available*.41f : Mathf.Min(238,width-159);
+            Place((RectTransform)proceed.transform,0,y,21,38,finished ? closeWidth : 235);
+            Fixed((RectTransform)switchList.transform,21,y,listWidth,38);
+            Place((RectTransform)resume.transform,21+listWidth+gap,y,21+closeWidth+gap,38);
+            MatchCorners(proceed,secondarySkin);
+            MatchCorners(switchList,secondarySkin);
+            MatchCorners(resume,primarySkin);
             bool overflow = Rows.Count>visible;
             scroll.enabled = overflow;
             viewport.GetComponent<Image>().raycastTarget = overflow;

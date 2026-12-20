@@ -1,1 +1,1 @@
-Added a video showing installation and a complete startup. Shortened the title to fit the in-game Mods menu. The mod files are unchanged.
+0.1.5 adds a green Continue button between the list and Close buttons when startup succeeds and a recent save is available. It shows your character's name and uses the game's own Continue action and compatibility checks. All report buttons now use the same rounded corners as the main menu.

@@ -175,6 +175,9 @@ public static class CommunityPatchProbe
         var target = new RenderTexture(1280,720,24);
         camera.targetTexture = target;
         canvas.scaleFactor = 1;
+        var view = new GameObject("StartView",typeof(RectTransform)).GetComponent<RectTransform>();
+        view.SetParent(root.transform,false);
+        view.sizeDelta = new Vector2(target.width,target.height);
         var menu = root.AddComponent(actions.Last().DeclaringType);
         Button MakeButton(string label,string field) {
             var go = new GameObject(label,typeof(RectTransform),typeof(Button));
@@ -193,6 +196,27 @@ public static class CommunityPatchProbe
         version.font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
         Check(version.font!=null,"TMP fixture font");
         menu.GetType().GetField("versioning",Instance).SetValue(menu,version);
+        // Model the menu's nested target graphics using an Editor-only sliced sprite.
+        var skin = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+        Check(skin && skin.border.sqrMagnitude>0,"sliced test skin");
+        void Skin(Button button,Color color) {
+            ((RectTransform)button.transform).anchoredPosition = new Vector2(-2000,0);
+            var container = new GameObject("Container",typeof(RectTransform),typeof(Image)).GetComponent<Image>();
+            container.transform.SetParent(button.transform,false);
+            container.sprite = skin;
+            container.type = Image.Type.Sliced;
+            container.color = color;
+            container.pixelsPerUnitMultiplier = 1.5f;
+            button.targetGraphic = container;
+        }
+        Skin(next,new Color(.48f,.73f,.29f));
+        Skin(load,new Color(.35f,.44f,.51f));
+        var saveLabel = new GameObject("Text (TMP)",typeof(RectTransform),typeof(TextMeshProUGUI)).GetComponent<TextMeshProUGUI>();
+        saveLabel.transform.SetParent(next.image.transform,false);
+        saveLabel.font = version.font;
+        saveLabel.text = "Continuer (Capitaine)";
+        int resumes = 0;
+        next.onClick.AddListener(() => resumes++);
         var loader = new GameObject("Fixture loader").AddComponent(jobs[0].DeclaringType);
         var session = loader.GetType().GetField("PlaySessionId",Static);
         session.SetValue(null,77);
@@ -264,6 +288,9 @@ public static class CommunityPatchProbe
         Check(Vector3.Distance(center,icon.TransformPoint(icon.rect.center))<.001f,"spinner stays centered during rotation");
         icon.localRotation=Quaternion.identity;
         var proceed = panel.Find("Content/ContinueAnyway").GetComponent<Button>();
+        var resume = panel.Find("Content/Continue").GetComponent<Button>();
+        resume.onClick.Invoke();
+        Check(!resume.gameObject.activeSelf && resumes==0,"no shortcut during Workshop discovery");
         Check(!proceed.gameObject.activeSelf && !load.IsInteractable(),"no override while loading");
         Capture("workshop");
         presenter.GetType().GetMethod("Scroll",Instance).Invoke(presenter,new object[]{500});
@@ -327,14 +354,68 @@ public static class CommunityPatchProbe
         Check(!next.IsInteractable() && load.IsInteractable() && fresh.IsInteractable() && message.gameObject.activeInHierarchy
             && Text("ContinueAnyway/Action")=="Fermer" && Text("Activation/Percent")=="100 %",
             "report stays visible and preserves native Continue restrictions");
-        Capture("complete");
         var switcher = panel.Find("Content/SwitchList").GetComponent<Button>();
+        Check(!resume.gameObject.activeSelf,"no shortcut without an available save");
+        next.interactable = true;
+        refresh.Invoke(presenter,null);
+        Check(resume.gameObject.activeInHierarchy && Text("Continue/Action")=="Continuer (Capitaine)",
+            "shortcut adopts the native localized character caption");
+        Check(new[]{proceed,resume,switcher}.All(b=>b.image.sprite==skin && b.image.type==Image.Type.Sliced &&
+            Mathf.Approximately(b.image.pixelsPerUnitMultiplier/b.transform.lossyScale.x,
+                next.image.pixelsPerUnitMultiplier/next.image.transform.lossyScale.x)) &&
+            resume.image.color==next.image.color && switcher.image.color==load.image.color,
+            "all buttons inherit the correct native surfaces and corner scale");
+        void CheckRow(string size)
+        {
+            Canvas.ForceUpdateCanvases();
+            float Edge(Button b,bool right) {
+                var rect = (RectTransform)b.transform;
+                return rect.TransformPoint(new Vector3(right ? rect.rect.xMax : rect.rect.xMin,0,0)).x;
+            }
+            Check(Edge(switcher,true)<Edge(resume,false) && Edge(resume,true)<Edge(proceed,false) &&
+                Edge(switcher,false)>view.TransformPoint(view.rect.min).x &&
+                Edge(proceed,true)<view.TransformPoint(view.rect.max).x &&
+                new[]{switcher,resume,proceed}.All(b=>!b.GetComponentInChildren<TMP_Text>().isTextTruncated),
+                "all three buttons fit "+size);
+        }
+        Capture("complete");
+        CheckRow("French");
+        saveLabel.text = "Continue (Capitaine)";
+        Assembly.Load("HGPlugins").GetType("Localizor.LocalizorManager").GetField("LoadedLocaleValue",Static).SetValue(null,"en");
+        refresh.Invoke(presenter,null);
+        Check(Text("Continue/Action")==saveLabel.text && Text("ContinueAnyway/Action")=="Close","native caption follows language changes");
+        Capture("complete-en");
+        var narrow = new RenderTexture(380,720,24);
+        var wide = target;
+        camera.targetTexture = target = narrow;
+        view.sizeDelta = new Vector2(narrow.width,narrow.height);
+        Canvas.ForceUpdateCanvases();
+        refresh.Invoke(presenter,null);
+        Capture("narrow");
+        CheckRow("narrow English");
+        camera.targetTexture = target = wide;
+        view.sizeDelta = new Vector2(wide.width,wide.height);
+        narrow.Release();
+        Canvas.ForceUpdateCanvases();
+        Assembly.Load("HGPlugins").GetType("Localizor.LocalizorManager").GetField("LoadedLocaleValue",Static).SetValue(null,"fr");
+        saveLabel.text = "Continuer (Camille)";
+        resume.onClick.Invoke();
+        Check(resumes==0 && panel.gameObject.activeSelf && Text("Continue/Action")==saveLabel.text,
+            "a stale click refreshes the changed character instead of loading");
+        next.interactable = false;
+        resume.onClick.Invoke();
+        Check(resumes==0 && !resume.gameObject.activeSelf && panel.gameObject.activeSelf,
+            "native button disabled before click cancels the shortcut");
+        next.interactable = true;
+        refresh.Invoke(presenter,null);
         switcher.onClick.Invoke();
         Check(Text("Mods/Row7/Disabled")=="Désactivé" && Text("Mods/Row7/State")=="Vérifié","review subscriptions after completion");
         Capture("subscriptions");
         switcher.onClick.Invoke();
         Check(Text("Mods/Row7/State")=="Chargé" && Text("Mods/Row7/Disabled")=="","review activated mods after completion");
-        proceed.onClick.Invoke();
+        resume.onClick.Invoke();
+        resume.onClick.Invoke();
+        Check(resumes==1 && !panel.gameObject.activeSelf,"one native Continue invocation closes the report");
         refresh.Invoke(presenter,null);
         Check(!panel.gameObject.activeSelf && load.IsInteractable(),"dismissed report stays closed");
         planned.Clear();
@@ -347,15 +428,26 @@ public static class CommunityPatchProbe
         Check(!(bool)allow.Invoke(null,null) && !load.IsInteractable(),"new session relocks");
         loader.GetType().GetField("_initializedPlaySessionId",Instance).SetValue(loader,78);
         Check((bool)allow.Invoke(null,null),"second session releases");
+        refresh.Invoke(presenter,null);
+        Check(resume.gameObject.activeInHierarchy,"shortcut available in second session");
         var slow = new TaskCompletionSource<bool>();
         guard.GetMethod("Observe",Static).Invoke(null,new object[]{slow.Task});
+        resume.onClick.Invoke();
+        Check(resumes==1 && !resume.gameObject.activeSelf,"new work blocks a click between refreshes");
         Check(!(bool)allow.Invoke(null,null),"click rechecked before next draw");
         slow.SetResult(true);
         Check((bool)allow.Invoke(null,null),"actions available after reload");
+        refresh.Invoke(presenter,null);
+        proceed.onClick.Invoke();
+        refresh.Invoke(presenter,null);
+        Check(!panel.gameObject.activeSelf && resumes==1,"close button dismisses without loading");
         var failures = (System.Collections.IDictionary)jobs.Last().DeclaringType.GetProperty("FailedModMessages").GetValue(null);
         failures["Broken Mod"]="simulated";
         refresh.Invoke(presenter,null);
         Check(!fresh.IsInteractable() && message.text.Contains("Broken Mod"),"failed mod is named");
+        resume.onClick.Invoke();
+        Check(!resume.gameObject.activeSelf && resumes==1,"errors never offer a save shortcut");
+        next.interactable = false;
         Capture("failed");
         Check(proceed.gameObject.activeInHierarchy && Text("ContinueAnyway/Action")=="Continuer malgré tout","localized choice after failure");
         failures["Another Mod"]="later error";

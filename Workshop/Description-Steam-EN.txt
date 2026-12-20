@@ -15,7 +15,7 @@
 [*][b]Checking Steam Workshop[/b] tracks all your subscriptions. A mod marked [b]Disabled[/b] stays disabled even when its check is complete.
 [*][b]Activating mods[/b] counts the enabled Workshop and local mods needed at startup. Mods that only run in the city load later.
 [/list]
-Once loading succeeds, you can play immediately. The report stays open so you can compare [b]View subscriptions[/b] and [b]View loaded mods[/b] before closing it. The loading window supports all 22 game languages. Setup is available in English and French.
+Once loading succeeds, the green [b]Continue[/b] button shows your character’s name if you have a recent save. Select it to resume your game with the usual compatibility checks. You can also switch between [b]View subscriptions[/b] and [b]View loaded mods[/b], or select [b]Close[/b] to return to the menu. The loading window supports all 22 game languages. Setup is available in English and French.
 
 [h2]If a mod fails[/h2]
 Review the failed mods before you load a save. Once loading finishes, you can choose [b]Continue anyway[/b]. Playing without a required mod can damage your save. Back it up first.
