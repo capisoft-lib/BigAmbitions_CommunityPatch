@@ -10,10 +10,12 @@ namespace CommunityPatch
         internal readonly string Title, Step, Complete, Failed, Ready, Search, Workshop, Activation, Warning, Slow, Error, Checking, Loading, Checked, Loaded, Queued, Continue;
         internal readonly string Disabled, Close, Subscriptions, LoadedMods;
         readonly string language;
+        internal readonly DependencyText Dependencies;
 
         WindowText(string code, string row)
         {
             language = code;
+            Dependencies = new DependencyText(code);
             var fields = row.Split('|');
             if (fields.Length != 21 || Array.Exists(fields,string.IsNullOrWhiteSpace))
                 throw new FormatException("Incomplete loading window translation " + code);

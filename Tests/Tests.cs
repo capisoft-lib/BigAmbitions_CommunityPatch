@@ -284,6 +284,138 @@ internal static class Tests
         Check(targets.Distinct().Count()==11,"all targets distinct");
     }
 
+    sealed class FakeWorkshop : IDependencySource
+    {
+        internal ulong[] Roots = { 1, 2 };
+        internal readonly Dictionary<ulong,WorkshopMod> Mods = new Dictionary<ulong,WorkshopMod>();
+        internal readonly Dictionary<ulong,DependencyAction> States = new Dictionary<ulong,DependencyAction>();
+        internal readonly List<ulong> Queried = new List<ulong>(), Subscribed = new List<ulong>(),
+            Enabled = new List<ulong>(), Downloads = new List<ulong>();
+        internal TaskCompletionSource<bool> Pending = new TaskCompletionSource<bool>();
+        internal Task<WorkshopMod[]> Response;
+        internal bool WriteFails;
+        public bool SelectionChanged { get; set; }
+        public ulong[] EnabledIds() { SelectionChanged = false; return Roots; }
+        public Task<WorkshopMod[]> QueryMods(ulong[] ids)
+        {
+            if (ids.Length > 50 || ids.Length == 0) throw new Exception("Invalid batch");
+            Queried.AddRange(ids);
+            return Response ?? Task.FromResult(ids.Where(Mods.ContainsKey).Select(id=>Mods[id]).ToArray());
+        }
+        public DependencyAction Inspect(ulong id) => States.TryGetValue(id,out var action) ? action : DependencyAction.None;
+        public Task<bool> Subscribe(ulong id) { Subscribed.Add(id); return Pending.Task; }
+        public bool Download(ulong id) { Downloads.Add(id); return true; }
+        public bool Enable(ulong id)
+        {
+            if (WriteFails) throw new IOException("test");
+            Enabled.Add(id);
+            States[id] = DependencyAction.None;
+            return true;
+        }
+    }
+
+    static void TestDependencies()
+    {
+        var fake = new FakeWorkshop();
+        fake.Mods[1] = new WorkshopMod(1,"First author",3,3,1,0);
+        fake.Mods[2] = new WorkshopMod(2,"Different author",3,5);
+        fake.Mods[3] = new WorkshopMod(3,"Shared",4);
+        fake.Mods[4] = new WorkshopMod(4,"Transitive",3);
+        fake.Mods[5] = new WorkshopMod(5,"Already enabled");
+        fake.Mods[6] = new WorkshopMod(6,"Disabled parent",7);
+        fake.States[3] = DependencyAction.Subscribe;
+        fake.States[4] = DependencyAction.Enable;
+        var advisor = new DependencyAdvisor(fake);
+        var rows = advisor.Rows;
+        void Scan(int session,float time)
+        {
+            for (int i=0;i<8;i++) advisor.Poll(session,time);
+        }
+        Scan(1,0);
+        Check(rows.Count==2 && rows[0].Id==3 && rows[1].Id==4 &&
+            rows[0].Parents.Contains("First author") && rows[0].Parents.Contains("Different author") &&
+            rows[1].Parents=="Shared","all authors, shared and transitive dependencies");
+        Check(fake.Queried.Count==5 && fake.Queried.Distinct().Count()==5 && !fake.Queried.Contains(7UL),
+            "cycles, duplicates, disabled roots and already enabled dependencies");
+        Check(fake.Subscribed.Count+fake.Enabled.Count+fake.Downloads.Count==0,"checking never makes a change");
+        var shared = rows[0];
+        var library = rows[1];
+        advisor.Choose(shared,DependencyAction.Enable,0);
+        advisor.Choose(shared,DependencyAction.Subscribe,0);
+        advisor.Choose(shared,DependencyAction.Subscribe,0);
+        Check(fake.Subscribed.SequenceEqual(new ulong[]{3}) && shared.Action==DependencyAction.Checking &&
+            fake.Enabled.Count==0,"one click subscribes only the requested item exactly once");
+        fake.Pending.SetResult(true);
+        fake.States[3] = DependencyAction.Downloading;
+        advisor.Poll(1,1);
+        Check(shared.Action==DependencyAction.Downloading && fake.Enabled.Count==0,"wait for Steam installation");
+        fake.States[3] = DependencyAction.Enable;
+        advisor.Poll(1,2);
+        Check(shared.Action==DependencyAction.Enable && fake.Enabled.Count==0,"download finished, activation still requires consent");
+        advisor.Choose(shared,DependencyAction.Enable,2);
+        advisor.Poll(1,3);
+        Check(fake.Enabled.SequenceEqual(new ulong[]{3}) && shared.Action==DependencyAction.Restart,
+            "activation requests a restart instead of pretending the library loaded");
+        fake.States[4] = DependencyAction.Download;
+        advisor.Choose(library,DependencyAction.Enable,3);
+        Check(library.Action==DependencyAction.Download && fake.Enabled.Count==1 && fake.Downloads.Count==0,
+            "stale enable click cannot download missing files");
+        advisor.Choose(library,DependencyAction.Download,4);
+        advisor.Poll(1,5);
+        Check(fake.Downloads.SequenceEqual(new ulong[]{4}) && library.Action==DependencyAction.Downloading,
+            "explicit download for a subscription without files");
+        fake.States[4] = DependencyAction.Enable;
+        advisor.Poll(1,6);
+        fake.WriteFails = true;
+        advisor.Choose(library,DependencyAction.Enable,6);
+        Check(library.Error && library.Action==DependencyAction.Enable && fake.Enabled.Count==1,"failed write stays actionable");
+        fake.WriteFails = false;
+        advisor.Choose(library,DependencyAction.Enable,7);
+        Check(!library.Error && library.Action==DependencyAction.Restart,"successful retry after a failed write");
+        fake.Roots = new ulong[]{6};
+        Scan(2,8);
+        Check(rows.Count==2 && rows[0].Action==DependencyAction.Unavailable && rows[1].Action==DependencyAction.Retry,
+            "no install button for deleted or inaccessible requirements");
+        advisor.Choose(shared,DependencyAction.Enable,8);
+        Check(fake.Enabled.Count==2,"previous session row ignored");
+        var stale = new TaskCompletionSource<WorkshopMod[]>();
+        fake.Response = stale.Task;
+        Scan(3,9);
+        advisor.Poll(3,30);
+        Check(rows.Single().Action==DependencyAction.Retry,"metadata timeout offers retry");
+        fake.Response = null;
+        fake.Mods[7] = new WorkshopMod(7,"Now available");
+        fake.States[7] = DependencyAction.Subscribe;
+        advisor.Choose(rows[0],DependencyAction.Retry,30);
+        Scan(3,31);
+        stale.SetResult(new WorkshopMod[]{fake.Mods[1]});
+        advisor.Poll(3,32);
+        Check(rows.Single().Id==7 && rows[0].Action==DependencyAction.Subscribe,"late metadata cannot overwrite a retry");
+        fake.Pending = new TaskCompletionSource<bool>();
+        advisor.Choose(rows[0],DependencyAction.Subscribe,32);
+        fake.Pending.SetResult(false);
+        advisor.Poll(3,33);
+        Check(rows[0].Error && rows[0].Action==DependencyAction.Subscribe,"failed subscription can be retried");
+        fake.Pending = new TaskCompletionSource<bool>();
+        advisor.Choose(rows[0],DependencyAction.Subscribe,34);
+        advisor.Poll(3,55);
+        Check(rows[0].Error && rows[0].Action==DependencyAction.Subscribe,"unanswered subscription never locks the menu");
+        fake.Roots = Enumerable.Range(100,115).Select(n=>(ulong)n).ToArray();
+        foreach (ulong id in fake.Roots) fake.Mods[id] = new WorkshopMod(id,"Mod "+id,7);
+        fake.Queried.Clear();
+        Scan(4,56);
+        Check(fake.Queried.Count==116 && rows.Single().Id==7,"Workshop profiles above 100 items are batched");
+        fake.Roots = Array.Empty<ulong>();
+        fake.SelectionChanged = true;
+        int clicks = fake.Subscribed.Count;
+        advisor.Choose(rows[0],DependencyAction.Subscribe,56);
+        Scan(4,57);
+        Check(fake.Subscribed.Count==clicks,"disabling a parent invalidates a pending click");
+        Check(rows.Count==0 && fake.Queried.Count==116,"no Steam query for an empty selection");
+        Check(WindowText.All.Values.All(w=>w.Dependencies.Subscribe!=w.Dependencies.Enable &&
+            string.Format(w.Dependencies.RequiredBy,"X").Contains("X")),"dependency choices translated in 22 locales");
+    }
+
     public static void Main(string[] args)
     {
         Check(WindowText.All.Count==22 && WindowText.For("pt-BR")==WindowText.For("pt") &&
@@ -293,6 +425,7 @@ internal static class Tests
         TestPackage(args[0],args[1]);
         TestInstaller(args[0],Path.Combine(args[1],"Setup"));
         TestReadiness();
+        TestDependencies();
         TestTargets();
         Console.WriteLine("PASS "+checks+" checks");
     }

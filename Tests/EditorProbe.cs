@@ -385,12 +385,50 @@ public static class CommunityPatchProbe
         refresh.Invoke(presenter,null);
         Check(Text("Continue/Action")==saveLabel.text && Text("ContinueAnyway/Action")=="Close","native caption follows language changes");
         Capture("complete-en");
+        var advisor = presenter.GetType().GetField("dependencies",Instance).GetValue(presenter);
+        var offers = (System.Collections.IList)advisor.GetType().GetField("Rows",Instance).GetValue(advisor);
+        var offerType = offers.GetType().GetGenericArguments()[0];
+        var actionType = guard.Assembly.GetType("CommunityPatch.DependencyAction");
+        void Offer(ulong id,string name,string parent,string action)
+        {
+            offers.Add(offerType.GetConstructors(Instance).Single().Invoke(new object[]{
+                id,name,parent,Enum.Parse(actionType,action)}));
+        }
+        void DrawReport() => presenter.GetType().GetMethod("Render",Instance).Invoke(presenter,new object[]{false});
+        Offer(90,"LIB BA Electric Car","MG MG4 XPower, Tesla Model 3, Rimac Nevera R","Subscribe");
+        Offer(91,"LIB BA Unified UI","LIB BA Electric Car, Wear a Helmet","Enable");
+        DrawReport();
+        var resolve = panel.Find("Content/Mods/Row0/Resolve").GetComponent<Button>();
+        Check(Text("Mods/Row0/Resolve/Action")=="Subscribe" && Text("Mods/Row1/Resolve/Action")=="Enable" &&
+            Text("Mods/Row1/RequiredBy").Contains("Wear a Helmet") && resolve.image.sprite==skin &&
+            resolve.image.type==Image.Type.Sliced,"item-specific Workshop actions and parent mods use native buttons");
+        Check(Text("Activation/Count")=="20 / 20" && Text("Workshop/Count")=="20 / 20" &&
+            Text("Mods/Row2/Name")==records[0],"dependency rows do not inflate either progress bar");
+        Capture("dependencies-en");
+        switcher.onClick.Invoke();
+        Check(!resolve.gameObject.activeSelf && Text("Mods/Row0/Name")==records[0] &&
+            !panel.Find("Content/Mods/Row0/RequiredBy").gameObject.activeSelf,"honest subscription review with no recycled actions");
+        switcher.onClick.Invoke();
+        Check(resolve.gameObject.activeInHierarchy,"returning to report restores dependency actions");
         var narrow = new RenderTexture(380,720,24);
         var wide = target;
         camera.targetTexture = target = narrow;
         view.sizeDelta = new Vector2(narrow.width,narrow.height);
         Canvas.ForceUpdateCanvases();
         refresh.Invoke(presenter,null);
+        Capture("dependencies-narrow");
+        Check(!resolve.GetComponentInChildren<TMP_Text>().isTextTruncated,"dependency action fits narrow layout");
+        var hover = panel.Find("Content/Mods/Row0").GetComponent<UnityEngine.EventSystems.IPointerEnterHandler>();
+        hover.OnPointerEnter(null);
+        Capture("dependencies-hover");
+        var hint = panel.Find("Content/DependencyDetails/Details").GetComponent<TMP_Text>();
+        Check(hint.gameObject.activeInHierarchy && hint.text.Contains("Rimac Nevera R") &&
+            hint.text.Contains("#90") && !hint.isTextTruncated && !hint.raycastTarget,
+            "narrow view reveals full dependency, Steam ID and parent names on hover");
+        ((UnityEngine.EventSystems.IPointerExitHandler)hover).OnPointerExit(null);
+        Check(!hint.gameObject.activeInHierarchy,"hover details close on exit");
+        offers.Clear();
+        DrawReport();
         Capture("narrow");
         CheckRow("narrow English");
         camera.targetTexture = target = wide;
@@ -449,6 +487,21 @@ public static class CommunityPatchProbe
         Check(!resume.gameObject.activeSelf && resumes==1,"errors never offer a save shortcut");
         next.interactable = false;
         Capture("failed");
+        Offer(90,"LIB BA Electric Car","[EV-Car] MG MG4 XPower, [EV-Car] Tesla Model 3","Subscribe");
+        Offer(91,"LIB BA Unified UI","LIB BA Electric Car","Enable");
+        refresh.Invoke(presenter,null);
+        Capture("dependencies-fr");
+        Check(Text("Mods/Row0/Resolve/Action")=="S’abonner" && Text("Mods/Row1/Resolve/Action")=="Activer" &&
+            Text("Mods/Row1/RequiredBy")=="Requis par LIB BA Electric Car" && Text("Mods/Row2/Name")=="Broken Mod" &&
+            !load.IsInteractable(),"French fixes shown before failed mods without bypassing the guard");
+        offers.Clear();
+        Offer(90,"LIB BA Electric Car","Tesla Model 3","Downloading");
+        Offer(91,"LIB BA Unified UI","LIB BA Electric Car","Restart");
+        refresh.Invoke(presenter,null);
+        Check(!resolve.gameObject.activeSelf && Text("Mods/Row0/State")=="Téléchargement…" &&
+            Text("Mods/Row1/State")=="Relancer le jeu","no action while downloading or after enabling");
+        offers.Clear();
+        refresh.Invoke(presenter,null);
         Check(proceed.gameObject.activeInHierarchy && Text("ContinueAnyway/Action")=="Continuer malgré tout","localized choice after failure");
         failures["Another Mod"]="later error";
         proceed.onClick.Invoke();

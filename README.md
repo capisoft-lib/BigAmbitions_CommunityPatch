@@ -6,13 +6,17 @@ This unofficial Windows x64 mod keeps **Continue**, **Load Game** and **New Game
 
 The published **v0.1.0** preview targets build **3682**, Unity 2022.3.62f2 Mono. It passed 39 standalone checks and 31 checks in an isolated Unity Editor project with the game assemblies. In that preview, errors keep the launch controls locked. Use a test profile.
 
-## Installing the 0.1.5 test build
+## Installing the 0.1.6 test build
 
-The signed **0.1.5** patch includes a loading window in all 22 game languages. The first progress bar tracks checks of all Workshop subscriptions, including disabled items. The second counts unique mods required at startup from the Workshop and local folders. A check mark in the first list means the check finished. An item marked **Disabled** stays disabled.
+The signed **0.1.6** patch includes a loading window in all 22 game languages. The first progress bar tracks checks of all Workshop subscriptions, including disabled items. The second counts unique mods required at startup from the Workshop and local folders. A check mark in the first list means the check finished. An item marked **Disabled** stays disabled until you choose to enable it.
+
+The report checks the required items declared on Steam by enabled Workshop mods from any author, including requirements of other requirements. Shared items appear once. Hover over an item for its Steam ID and the mods that require it. Choose **Subscribe** for a missing subscription, **Download** if Steam still needs the files or **Enable** for an installed mod. Wait for the download, then enable the mod and restart Big Ambitions through Steam. Check the new report before opening a save.
+
+Checking is read-only. Each change requires a click for that specific item. The report never loads a new DLL into the running session. An unavailable Workshop check can be retried without holding up startup. Local-only mods and requirements that authors have not declared on Steam cannot be detected this way. An enabled mod that fails to load still appears as a loading error.
 
 When loading succeeds and the game can resume a save, the report shows a green **Continue** button with your character's name. It uses the game's own Continue action and compatibility checks. Switch between **View subscriptions** and **View loaded mods** to compare the lists, or select **Close** to dismiss the report. If loading finishes with errors, review the failed mods before choosing **Continue anyway**. Playing without required mods may damage your save. A timeout never bypasses the check.
 
-Version 0.1.5 passed 86 standalone checks and 82 Unity checks. The Unity fixture uses a simulated Continue action to verify click handling without opening a save. The previous 0.1.4 installation test on build 3682 covered 58 subscriptions with the local copy and 59 with the Workshop copy. Both launches reached the main menu with all 37 startup mods ready.
+Version 0.1.6 passed 107 standalone checks and 91 Unity checks. The tests simulate subscription and activation changes, and use a simulated Continue action without opening a save. Read-only Steam checks also verified dependency detection against live Workshop data. The previous 0.1.4 installation test on build 3682 covered 58 subscriptions with the local copy and 59 with the Workshop copy. Both launches reached the main menu with all 37 startup mods ready.
 
 For a Workshop test, subscribe, enable Community Patch in the Mods menu and close that menu. For local testing, copy the full `CommunityPatchSetup` directory to `ModsLocal` and launch Big Ambitions through Steam. Select **Install and enable** at the main menu, then **Quit game** and launch it again from Steam. **Later** at the first prompt leaves the game unchanged. The mod options offer the same installation if the dialog is unavailable.
 
@@ -57,7 +61,7 @@ The development build accepts `-DoorstopArchive` or `DOORSTOP_ARCHIVE` for offli
 
 ## Guide en français
 
-Correctif signé et installateur CommunityPatchSetup 0.1.5 pour Windows x64, Unity 2022.3.62f2 et Mono. La préversion publique 0.1.0 ne propose pas l’installation intégrée.
+Correctif signé et installateur CommunityPatchSetup 0.1.6 pour Windows x64, Unity 2022.3.62f2 et Mono. La préversion publique 0.1.0 ne propose pas l’installation intégrée.
 
 Pendant le chargement, seuls **Continuer**, **Charger** et **Nouvelle partie** sont bloqués. Un clic refusé ne se rejoue jamais tout seul. Le jeu garde ses règles sur la disponibilité des sauvegardes, les copies et les avertissements.
 
@@ -65,6 +69,10 @@ Pendant le chargement, seuls **Continuer**, **Charger** et **Nouvelle partie** s
 2. La seconde compte les mods actifs du Workshop et des dossiers locaux attendus au démarrage. Chaque mod compte une fois, même si plusieurs de ses composants doivent se charger.
 
 Une fois le chargement réussi, le bouton vert **Continuer** reprend le nom du personnage et l’action du menu du jeu si une sauvegarde est disponible. Les boutons **Voir les abonnements** et **Voir les mods chargés** permettent de comparer les listes. **Fermer** masque le bilan. En cas d’échec, les erreurs restent visibles. Le bouton **Continuer malgré tout** permet de passer outre après la fin des tâches. Une sauvegarde peut être endommagée si un mod requis manque.
+
+Le bilan regroupe les dépendances déclarées sur Steam par les mods du Workshop activés, tous auteurs confondus. Il vérifie aussi les dépendances des bibliothèques. Survole une ligne pour voir son identifiant Steam et les mods qui en ont besoin. Choisis **S’abonner** si l’abonnement manque, **Télécharger** si les fichiers manquent encore, puis **Activer** une fois le mod installé. Relance le jeu depuis Steam et vérifie le nouveau bilan avant de charger une partie.
+
+Chaque action demande un clic sur le mod concerné. La vérification se fait en arrière-plan et peut être relancée avec **Réessayer**. Les mods exclusivement locaux et les dépendances que les auteurs n’ont pas déclarées sur Steam échappent à cette détection. Les erreurs des mods déjà activés restent visibles.
 
 ## Composants
 

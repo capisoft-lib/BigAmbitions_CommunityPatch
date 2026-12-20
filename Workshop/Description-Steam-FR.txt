@@ -17,6 +17,9 @@
 [/list]
 Une fois le chargement réussi, le bouton vert [b]Continuer[/b] affiche le nom de ton personnage si tu as une sauvegarde disponible. Clique dessus pour reprendre ta partie avec les vérifications de compatibilité habituelles. Tu peux aussi alterner entre [b]Voir les abonnements[/b] et [b]Voir les mods chargés[/b], ou choisir [b]Fermer[/b] pour revenir au menu. La fenêtre de chargement prend en charge les 22 langues du jeu. L’installation est disponible en français et en anglais.
 
+[h2]Si une dépendance manque[/h2]
+Community Patch vérifie les dépendances déclarées sur Steam par tous les mods du Workshop activés. Survole une ligne pour voir son identifiant Steam et les mods qui en ont besoin. Choisis [b]S’abonner[/b] si nécessaire, puis [b]Activer[/b] une fois le mod installé. Si Steam attend le téléchargement, choisis [b]Télécharger[/b]. Relance le jeu depuis Steam et vérifie le bilan avant de charger ta partie. Aucune action automatique. Les dépendances non déclarées et les mods exclusivement locaux échappent à cette vérification.
+
 [h2]Si un mod échoue[/h2]
 Consulte la liste des erreurs avant de charger une partie. Une fois le chargement terminé, tu peux choisir [b]Continuer malgré tout[/b]. Jouer sans un mod requis peut endommager ta sauvegarde. Fais-en d’abord une copie.
 

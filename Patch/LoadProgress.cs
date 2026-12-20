@@ -30,6 +30,7 @@ namespace CommunityPatch
         internal readonly List<Row> Rows = new List<Row>();
         internal readonly List<Row> WorkshopRows = new List<Row>();
         internal int Checked { get; private set; }
+        internal int Generation { get; private set; }
         internal bool Workshop { get; private set; }
         internal int Completed { get; private set; }
         internal int Focus { get; private set; }
@@ -37,6 +38,7 @@ namespace CommunityPatch
 
         internal void Begin()
         {
+            Generation++;
             subscriptions = null;
             discovery = null;
             checks.Clear();

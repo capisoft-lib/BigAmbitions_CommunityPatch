@@ -112,7 +112,8 @@ namespace CommunityPatch {
 "@)
     $setupFiles = $shared + @("$work/InstallerPins.cs","$source/Setup/Installer.cs")
     Invoke-PatchCompile $mod ($setupFiles + "$source/Setup/SetupMod.cs")
-    $progress = @("$source/Patch/Readiness.cs","$source/Patch/LoadProgress.cs","$source/Patch/WindowText.cs")
+    $progress = @("$source/Patch/Readiness.cs","$source/Patch/LoadProgress.cs","$source/Patch/WindowText.cs",
+        "$source/Patch/DependencyAdvisor.cs","$source/Patch/SteamWorkshop.cs","$source/Patch/DependencyText.cs")
     $localeIndex = Join-Path (Split-Path $managed) 'StreamingAssets/locale/locale.json'
     $languages = (Get-Content -LiteralPath $localeIndex -Raw | ConvertFrom-Json -AsHashtable).Keys
     $translations = [regex]::Matches([IO.File]::ReadAllText("$source/Patch/WindowText.cs"),'\["([a-z-]+)"\] = new WindowText') | ForEach-Object {$_.Groups[1].Value}
