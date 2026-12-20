@@ -25,18 +25,31 @@ namespace Doorstop
         {
             if (scene.name != "StartupScene" && scene.name != "MainMenu") return;
             SceneManager.sceneLoaded -= FirstScene;
-            Activate(scene.name, Application.persistentDataPath);
+            Activate(scene.name, Application.persistentDataPath, Directory.GetParent(Application.dataPath).FullName);
         }
 
-        static void Activate(string sceneName, string data)
+        static void Activate(string sceneName, string data, string game)
         {
             var domain = AppDomain.CurrentDomain;
             domain.SetData(Status, "inactive");
             try
             {
-                string root = Registration.Resolve(data);
-                if (root == null) return;
-                var package = VerifiedPackage.Open(root);
+                VerifiedPackage package;
+                try { package = Registration.Resolve(data,game); }
+                catch (InvalidDataException)
+                {
+                    DoorstopSettings.SetEnabled(game,false);
+                    throw;
+                }
+                if (package == null)
+                {
+                    DoorstopSettings.SetEnabled(game,false);
+                    Debug.Log("[CommunityPatch] No enabled source or no consent. Doorstop disabled for next launch.");
+                    return;
+                }
+                var source = Path.GetFileName(package.Root) == "CommunityPatchSetup"
+                    ? "ModsLocal" : "Workshop " + Path.GetFileName(package.Root);
+                Debug.Log("[CommunityPatch] Verified source " + source);
                 foreach (var a in domain.GetAssemblies())
                 {
                     var name = a.GetName().Name;

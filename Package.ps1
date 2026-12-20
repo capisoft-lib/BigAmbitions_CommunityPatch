@@ -29,6 +29,11 @@ $zip = [IO.Compression.ZipFile]::Open("$dir/$archive",[IO.Compression.ZipArchive
 try {
     $include = @('README.md','release-public.der','Doorstop/CommunityPatch.Bridge.dll',
         'CommunityPatchSetup/CommunityPatchSetup.dll','CommunityPatchSetup/Locales/en.json',
+        'CommunityPatchSetup/Installer/winhttp.dll',
+        'CommunityPatchSetup/Installer/doorstop_config.ini',
+        'CommunityPatchSetup/Installer/doorstop_version.txt',
+        'CommunityPatchSetup/Installer/UnityDoorstop-LICENSE.txt',
+        'CommunityPatchSetup/Installer/CommunityPatch.Bridge.dll',
         'CommunityPatchSetup/Locales/fr.json','CommunityPatchSetup/Signed/CommunityPatch.dll',
         'CommunityPatchSetup/Signed/CommunityPatch.Harmony.dll','CommunityPatchSetup/Signed/Harmony.LICENSE',
         'CommunityPatchSetup/Signed/release.txt','CommunityPatchSetup/Signed/release.sig')

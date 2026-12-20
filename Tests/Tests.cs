@@ -10,6 +10,7 @@ using BigAmbitions;
 using BigAmbitions.ModsInternal;
 using BAModAPI;
 using CommunityPatch;
+using Steamworks.Ugc;
 
 internal static class Tests
 {
@@ -43,6 +44,23 @@ internal static class Tests
         var session = typeof(HGModLoader).GetField("PlaySessionId",Hidden);
         session.SetValue(null, 42);
         var gate = new Readiness();
+        var discovery = new TaskCompletionSource<bool>();
+        var checking = new TaskCompletionSource<bool>();
+        gate.Progress.Begin();
+        gate.Progress.Discover(discovery.Task);
+        Check(gate.Snapshot(null).Rows.Count==0,"no estimated total before subscription query");
+        gate.Progress.Subscriptions(Task.FromResult(new List<Item>{new Item(33UL),new Item(55UL),new Item(77UL)}));
+        var enabled = (HashSet<ulong>)typeof(ModManifest).GetField("ModIds",Hidden).GetValue(null);
+        enabled.Add(33UL);
+        gate.Progress.Check(33,Task.CompletedTask);
+        gate.Progress.Check(55,checking.Task);
+        var list = gate.Snapshot(null);
+        Check(!list.Rows[0].Disabled && list.Rows[1].Disabled,"Steam membership is independent of check progress");
+        Check(list.Workshop && list.Percent==33 && list.Completed==1 && list.Rows.Count==3 &&
+            list.Focus==1 && list.Rows[1].State==ModState.Working,"Steam checks count only completed operations");
+        checking.SetResult(true);
+        Check(gate.Snapshot(null).Percent==66 && list.Rows[2].State==ModState.Pending,"pending Steam item remains queued");
+        discovery.SetResult(true);
         Check(gate.Inspect(null)==GateState.Waiting,"no loader");
         Check(gate.Inspect(loader)==GateState.Waiting,"before Steam");
         expected[ModActivationScope.City] = new List<DiscoveredModEntry> { new DiscoveredModEntry { ModId="city" } };
@@ -51,6 +69,8 @@ internal static class Tests
         Check(gate.Inspect(loader)==GateState.Waiting,"still initializing");
         running.SetValue(loader,-1);
         Check(gate.Inspect(loader)==GateState.Ready,"no startup mods, City deferred");
+        Check(gate.Snapshot(null).Rows.Count==0 && !list.Workshop,"activation skips City");
+        Check(list.WorkshopRows.Count==3 && list.Checked==2,"retain Workshop counts without guessing remaining checks");
         session.SetValue(null,43);
         Check(gate.Inspect(loader)==GateState.Waiting,"previous session insufficient");
         running.SetValue(loader,43);
@@ -60,6 +80,7 @@ internal static class Tests
         };
         active[init] = new List<ActiveModEntry>{new ActiveModEntry {ModId="A",Instance=new Sample()}};
         Check(gate.Inspect(loader)==GateState.Waiting,"one success not enough");
+        Check(gate.Snapshot(null).Rows.Count==1 && list.Completed==0,"multiple classes count once, after last success");
         running.SetValue(loader,-1);
         finished.SetValue(loader,43);
         Check(gate.Inspect(loader)==GateState.Failed && gate.Problem=="A","missing entry despite same mod ID");
@@ -69,15 +90,33 @@ internal static class Tests
         var a = new TaskCompletionSource<bool>();
         var b = new TaskCompletionSource<bool>();
         gate.Track(a.Task); gate.Track(b.Task);
+        gate.Progress.Load(menu,expected[menu][0],b.Task);
+        Check(gate.Snapshot(null).Percent==50 && list.Rows[1].State==ModState.Working,"in-flight activation by real ID");
         Check(gate.Inspect(loader)==GateState.Waiting,"discovery and scope changes pending");
         active[menu] = new List<ActiveModEntry> {new ActiveModEntry {ModId="B",Instance=new Sample()}};
         b.SetResult(true);
         Check(gate.Inspect(loader)==GateState.Waiting,"overlapping work");
         a.SetResult(true);
         Check(gate.Inspect(loader)==GateState.Ready,"all expected entries active");
+        Check(gate.Snapshot(null).Percent==100 && list.Completed==2,"all required components active");
         var failures = (Dictionary<string,string>)ModLifecycleLoader.FailedModMessages;
         failures["X"] = "load failure";
+        Check(gate.Snapshot("X").Percent==66 && list.Rows[list.Focus].State==ModState.Failed,"failed mod excluded from completed count");
         Check(gate.Inspect(loader)==GateState.Failed,"lifecycle failure");
+        var firstFailure=gate.FailureKey;
+        Check(gate.Accept(firstFailure) && gate.Inspect(loader)==GateState.Acknowledged,"opt in for visible errors only");
+        failures["second"]="new fault";
+        Check(gate.Inspect(loader)==GateState.Failed && !gate.Accept(firstFailure),"a new fault requires a fresh decision");
+        var retry=new TaskCompletionSource<bool>();
+        var warning=gate.FailureKey;
+        gate.Track(retry.Task);
+        Check(!gate.Accept(warning) && gate.Inspect(loader)==GateState.Waiting,"no bypass while a job is pending");
+        retry.SetResult(true);
+        Check(gate.Inspect(loader)==GateState.Failed && !gate.Accept(warning),"a new batch revokes earlier decisions");
+        Check(gate.Accept(gate.FailureKey),"explicit approval after new batch");
+        session.SetValue(null,44);
+        finished.SetValue(loader,44);
+        Check(gate.Inspect(loader)==GateState.Failed,"approval does not carry over to another play session");
         failures.Clear();
         var missing = (Dictionary<string,string>)ModDiscoveryRegistry.FailedModReasons;
         missing["Y"]="not found";
@@ -96,26 +135,46 @@ internal static class Tests
     static void TestPackage(string source, string data)
     {
         var local = Path.Combine(data,"ModsLocal","CommunityPatchSetup");
-        Directory.CreateDirectory(Path.Combine(local,"Signed"));
-        Check(Registration.Resolve(data)==null,"no consent");
-        Registration.Save(data,local,local);
-        Check(Registration.Resolve(data)==local,"local opt-in");
-        var root = Path.Combine(data,"workshop","content","1331550","999");
-        Directory.CreateDirectory(root);
-        Registration.Save(data,"999",root);
-        var manifest = Path.Combine(data,"steam_mod_manifest.txt");
-        Check(Registration.Resolve(data)==null,"missing manifest");
-        File.WriteAllText(manifest,"1999\n1000\n");
-        Check(Registration.Resolve(data)==null,"disabled even when subscribed");
-        File.WriteAllText(manifest," abc\n999\n");
-        Check(Registration.Resolve(data)==root,"enabled by exact ID");
-        File.WriteAllText(Registration.FileName(data),"9\n"+root);
-        Check(Registration.Resolve(data)==null,"reject inconsistent item ID");
-        File.WriteAllText(Registration.FileName(data),"999\n"+Path.Combine(data,"workshop","content","1331550","1001"));
-        Check(Registration.Resolve(data)==null,"missing mod directory");
+        var library = Path.Combine(data,"steamapps");
+        var game = Path.Combine(library,"common","Big Ambitions");
+        string id = ReleaseKey.WorkshopId == 0 ? "999" : ReleaseKey.WorkshopId.ToString();
+        var root = Path.Combine(library,"workshop","content","1331550",id);
         var files = new[] { "CommunityPatchSetup.dll", "Signed/CommunityPatch.dll", "Signed/CommunityPatch.Harmony.dll",
             "Signed/release.txt", "Signed/release.sig" };
-        foreach (var file in files) File.Copy(Path.Combine(source,file),Path.Combine(local,file));
+        foreach (var target in new[]{local,root})
+        {
+            Directory.CreateDirectory(Path.Combine(target,"Signed"));
+            foreach (var file in files) File.Copy(Path.Combine(source,file),Path.Combine(target,file));
+        }
+        string Selected() => Registration.Resolve(data,game)?.Root;
+        var manifest = Path.Combine(data,"steam_mod_manifest.txt");
+        File.WriteAllText(manifest,id+"\n");
+        Check(Selected()==null,"no consent despite two copies");
+        Registration.Save(data,local,local);
+        Check(Selected()==root,"Workshop wins after local install");
+        Directory.Move(local,local+".old");
+        Check(Selected()==root,"Workshop survives disappearance of original local folder");
+        Registration.Save(data,id,root);
+        File.Delete(manifest);
+        Check(Selected()==null,"missing manifest and no local");
+        File.WriteAllText(manifest,"1"+id+"\n0\n");
+        Check(Selected()==null,"disabled even when subscribed");
+        Directory.Move(local+".old",local);
+        Check(Selected()==local,"disabled Workshop falls back to local");
+        File.WriteAllText(manifest," abc\n"+id+"\n");
+        Check(Selected()==root,"enabled by exact ID");
+        File.WriteAllText(Path.Combine(root,"Signed/release.sig"),"untrusted");
+        Check(Selected()==local,"rejected Workshop falls back to signed local");
+        File.Copy(Path.Combine(source,"Signed/release.sig"),Path.Combine(root,"Signed/release.sig"),true);
+        Directory.Move(root,root+".old");
+        Check(Selected()==local,"unsubscribed Workshop falls back to local");
+        Directory.Move(local,local+".old");
+        Check(Selected()==null,"neither copy remains");
+        Directory.Move(local+".old",local);
+        File.WriteAllText(Registration.FileName(data),"0\n"+root);
+        Check(Selected()==null,"reject inconsistent consent");
+        File.Delete(Registration.FileName(data));
+        Check(Selected()==null,"manual off blocks fallback");
         var open = typeof(Doorstop.Entrypoint).Assembly.GetType("CommunityPatch.VerifiedPackage").GetMethod("Open",Hidden);
         Check(open.Invoke(null,new object[]{local})!=null,"bridge accepts valid signed release");
         foreach (string file in files)
@@ -135,18 +194,104 @@ internal static class Tests
         catch (InvalidDataException) { Check(true,"truncated update"); }
     }
 
+    static void TestInstaller(string source, string data)
+    {
+        var root = Path.Combine(data,"ModsLocal","CommunityPatchSetup");
+        var game = Path.Combine(data,"Game");
+        var gameData = Path.Combine(game,"Big Ambitions_Data");
+        Directory.CreateDirectory(Path.Combine(gameData,"Managed"));
+        foreach (var path in new[]{"Big Ambitions.exe","UnityPlayer.dll","Big Ambitions_Data/Managed/BigAmbitions.dll"})
+            File.WriteAllText(Path.Combine(game,path),"fixture");
+        foreach (var file in Directory.GetFiles(source,"*",SearchOption.AllDirectories))
+        {
+            var copy = Path.Combine(root,file.Substring(source.Length + 1));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy));
+            File.Copy(file,copy,true);
+        }
+        var consent = Registration.FileName(data);
+        var native = Path.Combine(game,"winhttp.dll");
+        var config = Path.Combine(game,"doorstop_config.ini");
+        var bridge = Path.Combine(game,"CommunityPatch.Bridge.dll");
+        var version = Path.Combine(game,".doorstop_version");
+        Installer Inspect() => new Installer(gameData,data,root,root);
+        try { new Installer(game,data,root,root); throw new Exception("Allowed an unrelated game."); }
+        catch (NotSupportedException) { Check(true,"unrelated directory rejected"); }
+        Check(Inspect().Inspect()==Installer.State.Absent && !File.Exists(native) && !File.Exists(consent),
+            "inspection does not install or activate");
+        foreach (var path in new[]{config,bridge,native,version,Path.Combine(game,"version.dll")})
+        {
+            File.WriteAllText(path,"other");
+            try { Inspect().Install(); throw new Exception("Overwrote an existing loader."); }
+            catch (IOException) { Check(Inspect().Inspect()==Installer.State.Conflict &&
+                File.ReadAllText(path)=="other" && !File.Exists(consent),"preserve " + Path.GetFileName(path)); }
+            File.Delete(path);
+        }
+        foreach (var file in new[]{"Installer/winhttp.dll","Installer/doorstop_config.ini",
+            "Installer/doorstop_version.txt","Installer/CommunityPatch.Bridge.dll",
+            "Signed/CommunityPatch.dll"})
+        {
+            var path = Path.Combine(root,file);
+            var bytes = File.ReadAllBytes(path);
+            bytes[bytes.Length-1] ^= 1;
+            File.WriteAllBytes(path,bytes);
+            try { Inspect().Install(); throw new Exception("Installed a corrupted package."); }
+            catch (CryptographicException) { Check(!File.Exists(native) && !File.Exists(consent),"no write on corrupt "+file); }
+            File.Copy(Path.Combine(source,file),path,true);
+        }
+        var installer = Inspect();
+        Directory.CreateDirectory(Path.GetDirectoryName(consent));
+        File.WriteAllText(consent,"existing");
+        try { installer.Install(); throw new Exception("Replaced previous consent."); }
+        catch (IOException) { Check(File.ReadAllText(consent)=="existing" && !File.Exists(native),"existing registration preserved"); }
+        File.Delete(consent);
+        string item = ReleaseKey.WorkshopId == 0 ? "999" : ReleaseKey.WorkshopId.ToString();
+        var workshop = Path.Combine(data,"workshop","content","1331550",item);
+        Directory.CreateDirectory(Path.GetDirectoryName(workshop));
+        Directory.Move(root,workshop);
+        try {
+            new Installer(gameData,data,item,workshop).Install();
+            throw new Exception("Accepted disabled mod.");
+        }
+        catch (IOException) { Check(!File.Exists(native) && !File.Exists(bridge) && !File.Exists(config)
+            && !File.Exists(version) && !File.Exists(consent),"rollback after failed final verification"); }
+        finally { Directory.Move(workshop,root); }
+        installer.Install();
+        Check(Inspect().Inspect()==Installer.State.Installed && Registration.Resolve(data,game)?.Root==root,"install and opt in");
+        Check(File.ReadAllText(config).Contains("target_assembly=CommunityPatch.Bridge.dll") &&
+            VerifiedPackage.Hash(File.ReadAllBytes(bridge))==InstallerPins.Bridge,"target verified bridge");
+        Check(!Directory.GetFiles(game,"*.tmp").Any(),"no temporary files after installation");
+        try { installer.Install(); throw new Exception("Unexpected second install."); }
+        catch (IOException) { Check(Inspect().Inspect()==Installer.State.Installed,"refuse duplicate installation"); }
+        var initial = File.ReadAllBytes(config);
+        installer.Change(false);
+        Check(Inspect().Inspect()==Installer.State.Disabled && !File.Exists(consent) &&
+            File.ReadAllText(config).Contains("\nenabled=false"),"disable our Doorstop on opt-out");
+        installer.Change(true);
+        Check(Inspect().Inspect()==Installer.State.Installed && File.ReadAllBytes(config).SequenceEqual(initial)
+            && Registration.Resolve(data,game)?.Root==root,"restore exact configuration on reactivation");
+        File.AppendAllText(config,"changed");
+        Check(Inspect().Inspect()==Installer.State.Conflict,"changed configuration is a conflict");
+        try { DoorstopSettings.SetEnabled(game,false); throw new Exception("Changed an unrelated config."); }
+        catch (IOException) { Check(File.ReadAllText(config).EndsWith("changed"),"preserve edited settings on auto-disable"); }
+    }
+
     static void TestTargets()
     {
-        var targets = new[]{"Actions","Jobs"}.SelectMany(name=>
+        var targets = new[]{"Actions","Jobs","ProgressTargets"}.SelectMany(name=>
             (MethodInfo[])typeof(GameGuard).GetMethod(name,Hidden).Invoke(null,null)).ToArray();
         foreach (var method in targets)
             Check(method.GetMethodBody()!=null, method.DeclaringType.Name+"."+method.Name);
-        Check(targets.Distinct().Count()==8,"all targets distinct");
+        Check(targets.Distinct().Count()==11,"all targets distinct");
     }
 
     public static void Main(string[] args)
     {
+        Check(WindowText.All.Count==22 && WindowText.For("pt-BR")==WindowText.For("pt") &&
+            WindowText.For("fr-CH").Continue=="Continuer malgré tout" &&
+            WindowText.For("zh_TW").Title!="LOADING MODS" && WindowText.For("tr").Percent(80)=="%80"
+            && WindowText.For(null)==WindowText.For("en"),"22 embedded languages and locale fallbacks");
         TestPackage(args[0],args[1]);
+        TestInstaller(args[0],Path.Combine(args[1],"Setup"));
         TestReadiness();
         TestTargets();
         Console.WriteLine("PASS "+checks+" checks");

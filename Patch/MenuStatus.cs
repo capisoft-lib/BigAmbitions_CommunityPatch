@@ -1,113 +1,508 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Reflection;
 using Localizor;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace CommunityPatch
 {
-    // Attach to the menu only. Native save availability and tooltip logic retain ownership
-    // of Button.interactable. No click is queued and no menu action is replayed.
+    // Attach to StartView so the game retains ownership of its other windows.
     public sealed class MenuStatus : MonoBehaviour
     {
+        const float Top = 167, RowHeight = 38;
+        const int Capacity = 10;
+        static readonly Color Green = RGB(0x9adb69), Blue = RGB(0x88ceff), Soft = RGB(0xbcc7d0),
+            Red = RGB(0xff998b), Ink = RGB(0x202c34);
         readonly List<CanvasGroup> controls = new List<CanvasGroup>();
-        TextMeshProUGUI status;
-        Image backdrop;
-        float nextPoll;
-        float since;
-        bool waiting;
+        readonly Line[] lines = new Line[Capacity];
+        RectTransform view, window, layout, track, thumb, viewport, left, news;
+        TextMeshProUGUI title, step, note, switchText;
+        Meter steam, activation;
+        ModScroll scroll;
+        TMP_Text typeface;
+        float nextPoll, since;
+        bool waiting, workshop, failed, finished;
+        LoadProgress progress;
+        int offset, visible;
+        float manualUntil;
+        string error;
+        WindowText words;
+        Button proceed, switchList;
+        List<LoadProgress.Row> Rows => workshop ? progress.WorkshopRows : progress.Rows;
+        TextMeshProUGUI proceedText;
+        string displayedFailure;
+
+        sealed class Line
+        {
+            internal Image background, accent;
+            internal TextMeshProUGUI name, state, disabled;
+            internal ModGlyph icon;
+        }
+
+        sealed class Meter
+        {
+            internal TextMeshProUGUI label, count, percent;
+            internal Image bar;
+        }
+
+        static Color RGB(int value) => new Color32((byte)(value>>16),(byte)(value>>8),(byte)value,255);
 
         void Start()
         {
             var menu = GetComponent<MainMenuController>();
-            Add(Control<Button>(menu, "continueButton"));
-            Add(Control<Button>(menu, "loadGameButton"));
+            Add(Control<Button>(menu,"continueButton"));
+            Add(Control<Button>(menu,"loadGameButton"));
             foreach (var button in menu.GetComponentsInChildren<Button>(true))
             {
-                // In 3682 this button toggles the new game panel directly (GameObject.SetActive).
                 if (button.name == "StartNewGameButton") { Add(button); continue; }
-                for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
-                    if (button.onClick.GetPersistentTarget(i) == menu &&
-                        button.onClick.GetPersistentMethodName(i) == "NewGame") Add(button);
+                for (int i=0;i<button.onClick.GetPersistentEventCount();i++)
+                    if (button.onClick.GetPersistentTarget(i) == menu && button.onClick.GetPersistentMethodName(i) == "NewGame")
+                        Add(button);
             }
-            var version = Control<TextMeshProUGUI>(menu, "versioning");
+            var version = Control<TextMeshProUGUI>(menu,"versioning");
             var canvas = version.GetComponentInParent<Canvas>(true).rootCanvas;
-            var box = new GameObject("CommunityPatch.LoadStatus", typeof(RectTransform), typeof(Image));
-            box.transform.SetParent(canvas.transform, false);
-            backdrop = box.GetComponent<Image>();
-            backdrop.raycastTarget = false;
-            box.SetActive(false);
-            var rect = backdrop.rectTransform;
-            rect.anchorMin = new Vector2(.24f, .917f);
-            rect.anchorMax = new Vector2(.76f, .975f);
-            rect.offsetMin = rect.offsetMax = Vector2.zero;
-            status = new GameObject("Message", typeof(RectTransform), typeof(TextMeshProUGUI)).GetComponent<TextMeshProUGUI>();
-            status.transform.SetParent(rect, false);
-            status.rectTransform.anchorMin = Vector2.zero;
-            status.rectTransform.anchorMax = Vector2.one;
-            status.rectTransform.offsetMin = new Vector2(10, 2);
-            status.rectTransform.offsetMax = new Vector2(-10, -2);
-            status.font = version.font;
-            status.color = Color.white;
-            status.richText = false;
-            status.raycastTarget = false;
-            status.enableAutoSizing = true;
-            status.fontSizeMin = 14;
-            status.fontSizeMax = 24;
-            status.alignment = TextAlignmentOptions.Center;
+            view = canvas.transform.Find("StartView") as RectTransform ?? (RectTransform)canvas.transform;
+            left = view.Find("LeftPanel") as RectTransform;
+            news = view.Find("NewsAndUpdates") as RectTransform;
+            var headerFont = news?.Find("Headline/Text (TMP)")?.GetComponent<TMP_Text>();
+            var bodyFont = news?.Find("Posts/PostDescription")?.GetComponent<TMP_Text>();
+            typeface = bodyFont ? bodyFont : version;
+            window = Rect(view,"CommunityPatch.LoadStatus");
+            var newGame = view.Find("NewGame");
+            if (newGame) window.SetSiblingIndex(newGame.GetSiblingIndex());
+            window.gameObject.SetActive(false);
+
+            // Reuse live sliced sprites, materials, offsets and fonts. Do not copy
+            // NewsAndUpdates itself or its networking and localization behaviours.
+            Skin("Background",RGB(0x3c454f));
+            Skin("Headline",RGB(0xbac5cd));
+            layout = Rect(window,"Content");
+            title = Label(layout,"Title",13,Ink,TextAlignmentOptions.MidlineLeft,true,headerFont);
+            step = Label(layout,"Step",12,Ink,TextAlignmentOptions.MidlineRight,true,headerFont);
+            steam = MakeMeter("Workshop",43);
+            activation = MakeMeter("Activation",101);
+            viewport = Box(layout,"Mods",Color.clear,true).rectTransform;
+            scroll = viewport.gameObject.AddComponent<ModScroll>();
+            scroll.Move = Scroll;
+            for (int i=0;i<lines.Length;i++)
+            {
+                var row = lines[i] = new Line();
+                row.background = Box(viewport,"Row"+i,Color.clear);
+                var rect = row.background.rectTransform;
+                Place(rect,0,i*RowHeight,0,RowHeight-1);
+                row.accent = Box(rect,"Current",RGB(0x54acec));
+                Fixed(row.accent.rectTransform,0,0,3,RowHeight-1);
+                var glyph = Rect(rect,"Icon");
+                Fixed(glyph,12,10,17,17);
+                glyph.pivot = new Vector2(.5f,.5f);
+                glyph.anchoredPosition = new Vector2(20.5f,-18.5f);
+                row.icon = glyph.gameObject.AddComponent<ModGlyph>();
+                row.icon.raycastTarget = false;
+                row.name = Label(rect,"Name",15,Color.white,TextAlignmentOptions.MidlineLeft);
+                row.disabled = Label(rect,"Disabled",12,Soft,TextAlignmentOptions.MidlineRight);
+                Place(row.disabled.rectTransform,0,0,127,RowHeight-1,86);
+                row.state = Label(rect,"State",13,Soft,TextAlignmentOptions.MidlineRight);
+                Place(row.name.rectTransform,41,0,128,RowHeight-1);
+                Place(row.state.rectTransform,0,0,13,RowHeight-1,110);
+            }
+            track = Box(viewport,"ScrollTrack",RGB(0x2a343e)).rectTransform;
+            thumb = Box(track,"Thumb",RGB(0x93a4b0)).rectTransform;
+            note = Label(layout,"Notice",14,Soft,TextAlignmentOptions.MidlineLeft);
+#pragma warning disable CS0618
+            note.enableWordWrapping = true;
+#pragma warning restore CS0618
+            var surface = Box(layout,"ContinueAnyway",RGB(0x536d82),true);
+            proceed = surface.gameObject.AddComponent<Button>();
+            proceed.targetGraphic = surface;
+            proceed.navigation = new Navigation {mode=Navigation.Mode.None};
+            proceedText = Label(surface.rectTransform,"Action",14,Color.white,TextAlignmentOptions.Midline,true);
+            Place(proceedText.rectTransform,7,0,7,38);
+            proceed.onClick.AddListener(() => {
+                if (finished) { window.gameObject.SetActive(false); return; }
+                if (!failed || displayedFailure == null) return;
+                GameGuard.Accept(displayedFailure);
+                Refresh();
+            });
+            var other = Box(layout,"SwitchList",RGB(0x4a5b6a),true);
+            switchList = other.gameObject.AddComponent<Button>();
+            switchList.targetGraphic = other;
+            switchList.navigation = new Navigation {mode=Navigation.Mode.None};
+            switchText = Label(other.rectTransform,"Action",14,Color.white,TextAlignmentOptions.Midline,true);
+            Place(switchText.rectTransform,7,0,7,38);
+            switchList.onClick.AddListener(() => {
+                if (!finished) return;
+                workshop = !workshop;
+                offset = 0;
+                Render(false);
+            });
             Refresh();
         }
 
-        static T Control<T>(MainMenuController owner, string name) where T : Component =>
-            (T)typeof(MainMenuController).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(owner);
+        Meter MakeMeter(string key,float y)
+        {
+            var m = new Meter();
+            var root = Rect(layout,key);
+            Place(root,0,y,0,54);
+            m.label = Label(root,"Phase",16,Color.white,TextAlignmentOptions.MidlineLeft,true);
+            m.count = Label(root,"Count",15,Soft,TextAlignmentOptions.MidlineRight);
+            m.percent = Label(root,"Percent",19,Green,TextAlignmentOptions.MidlineRight,true);
+            Place(m.label.rectTransform,21,0,165,32);
+            Place(m.count.rectTransform,0,0,99,32,85);
+            Place(m.percent.rectTransform,0,0,21,32,72);
+            var rail = Box(root,"Progress",RGB(0x242e37));
+            Place(rail.rectTransform,21,35,21,10);
+            m.bar = Box(rail.rectTransform,"Completed",Green);
+            var shine = Box(m.bar.rectTransform,"Highlight",new Color(1,1,1,.21f));
+            Place(shine.rectTransform,0,0,0,2);
+            return m;
+        }
+
+        void SetMeter(Meter m,string caption,int done,int total,bool selected,bool bad)
+        {
+            m.label.text = caption;
+            m.label.color = bad ? Red : selected ? Color.white : Soft;
+            m.count.text = total>0 ? done + " / " + total : "";
+            m.percent.text = total>0 ? words.Percent(100*done/total) : "—";
+            m.percent.color = total==0 ? Soft : bad ? Red : Green;
+            m.bar.color = bad ? RGB(0xe37c6c) : RGB(0x8bc954);
+            var fill = m.bar.rectTransform;
+            fill.anchorMin = Vector2.zero;
+            fill.anchorMax = new Vector2(total>0 ? (float)done/total : 0,1);
+            fill.offsetMin = fill.offsetMax = Vector2.zero;
+        }
+
+        void Skin(string name,Color fallback)
+        {
+            var original = news?.Find(name)?.GetComponent<Image>();
+            var image = Box(window,name,fallback);
+            var rect = image.rectTransform;
+            if (original)
+            {
+                image.sprite = original.sprite;
+                image.type = original.type;
+                image.color = original.color;
+                image.material = original.material;
+                image.pixelsPerUnitMultiplier = original.pixelsPerUnitMultiplier;
+                var src = original.rectTransform;
+                rect.anchorMin = src.anchorMin;
+                rect.anchorMax = src.anchorMax;
+                rect.pivot = src.pivot;
+                rect.sizeDelta = src.sizeDelta;
+                rect.anchoredPosition = src.anchoredPosition;
+            }
+            else if (name == "Background")
+            {
+                rect.anchorMin = Vector2.zero;
+                rect.anchorMax = Vector2.one;
+                rect.offsetMin = rect.offsetMax = Vector2.zero;
+                var shadow = image.gameObject.AddComponent<Shadow>();
+                shadow.effectDistance = new Vector2(0,-3);
+            }
+            else Place(rect,0,0,0,36);
+        }
+
+        static T Control<T>(MainMenuController owner,string name) where T : Component =>
+            (T)typeof(MainMenuController).GetField(name,BindingFlags.NonPublic|BindingFlags.Instance).GetValue(owner);
 
         void Add(Button button)
         {
-            if (!button || button.GetComponent<CanvasGroup>() != null) return;
-            controls.Add(button.gameObject.AddComponent<CanvasGroup>());
+            if (button && !button.GetComponent<CanvasGroup>()) controls.Add(button.gameObject.AddComponent<CanvasGroup>());
+        }
+
+        static RectTransform Rect(Transform parent,string name)
+        {
+            var rect = (RectTransform)new GameObject(name,typeof(RectTransform)).transform;
+            rect.SetParent(parent,false);
+            return rect;
+        }
+
+        static Image Box(Transform parent,string name,Color color,bool raycast=false)
+        {
+            var image = Rect(parent,name).gameObject.AddComponent<Image>();
+            image.color = color;
+            image.raycastTarget = raycast;
+            return image;
+        }
+
+        TextMeshProUGUI Label(Transform parent,string name,float size,Color color,TextAlignmentOptions alignment,
+            bool bold=false,TMP_Text template=null)
+        {
+            var label = Rect(parent,name).gameObject.AddComponent<TextMeshProUGUI>();
+            var face = template ? template : typeface;
+            label.font = face.font;
+            if (face.fontSharedMaterial) label.fontSharedMaterial = face.fontSharedMaterial;
+            label.fontStyle = bold ? FontStyles.Bold : FontStyles.Normal;
+            label.fontSize = size;
+            label.color = color;
+            label.richText = false;
+            label.parseCtrlCharacters = false;
+            label.raycastTarget = false;
+            label.alignment = alignment;
+            // TextMesh Pro 3 (Editor probe) and the player's newer API share this property.
+#pragma warning disable CS0618
+            label.enableWordWrapping = false;
+#pragma warning restore CS0618
+            if (name != "Name")
+            {
+                label.enableAutoSizing = true;
+                label.fontSizeMin = Mathf.Min(11,size);
+                label.fontSizeMax = size;
+            }
+            label.overflowMode = TextOverflowModes.Ellipsis;
+            return label;
+        }
+
+        static void Place(RectTransform r,float l,float top,float right,float height,float width=0)
+        {
+            r.anchorMin = width == 0 ? Vector2.up : Vector2.one;
+            r.anchorMax = Vector2.one;
+            r.pivot = Vector2.up;
+            r.offsetMin = new Vector2(width == 0 ? l : -right-width,-top-height);
+            r.offsetMax = new Vector2(-right,-top);
+        }
+
+        static void Fixed(RectTransform r,float x,float y,float width,float height)
+        {
+            r.anchorMin = r.anchorMax = r.pivot = Vector2.up;
+            r.anchoredPosition = new Vector2(x,-y);
+            r.sizeDelta = new Vector2(width,height);
         }
 
         void Update()
         {
-            if (status == null || Time.unscaledTime < nextPoll) return;
-            Refresh();
+            if (window && Time.unscaledTime >= nextPoll) Refresh();
         }
 
         void Refresh()
         {
-            nextPoll = Time.unscaledTime + .15f;
             var state = GameGuard.Inspect(out var problem);
-            bool ready = state == GateState.Ready;
+            bool ready = state == GateState.Ready || state == GateState.Acknowledged;
+            nextPoll = Time.unscaledTime + (ready ? .2f : workshop ? .05f : .016f);
             foreach (var group in controls)
                 if (group && group.interactable != ready) group.interactable = ready;
-            if (backdrop.gameObject.activeSelf == ready) backdrop.gameObject.SetActive(!ready);
-            if (ready) { waiting = false; return; }
-            if (!waiting) { since = Time.unscaledTime; waiting = true; }
-            var fr = LocalizorManager.LoadedLocale?.StartsWith("fr", StringComparison.OrdinalIgnoreCase) == true;
-            var failed = state == GateState.Failed;
-            backdrop.color = failed ? new Color(.46f,.11f,.07f,.97f) : new Color(.045f,.16f,.21f,.95f);
-            if (failed)
+            if (state == GateState.Acknowledged)
             {
-                var label = string.IsNullOrEmpty(problem) ? "?" : problem;
-                if (Path.IsPathRooted(label)) label = Path.GetFileName(label);
-                label = label.Replace('\n',' ').Replace('\r',' ');
-                if (label.Length > 42) label = label.Substring(0,39) + "…";
-                status.text = fr ? "Échec du chargement de " + label + ". Vérifiez vos mods."
-                    : "Could not load " + label + ". Check your mods.";
+                waiting = failed = finished = false;
+                displayedFailure = null;
+                window.gameObject.SetActive(false);
+                return;
             }
-            else if (Time.unscaledTime - since >= 60)
-                status.text = fr ? "Mods en attente. Vérifiez Steam et vos mods."
-                    : "Still waiting for mods. Check Steam and your mods.";
-            else status.text = fr ? "Chargement des mods…" : "Loading mods…";
+            var locale = WindowText.For(LocalizorManager.LoadedLocale);
+            if (finished && ready)
+            {
+                if (locale != words && window.gameObject.activeSelf)
+                {
+                    words = locale;
+                    Render(false);
+                }
+                return;
+            }
+            if (!waiting) since = Time.unscaledTime;
+            waiting = !ready;
+            finished = ready;
+            words = locale;
+            failed = state == GateState.Failed;
+            displayedFailure = failed ? GameGuard.FailureKey : null;
+            progress = GameGuard.Snapshot(problem);
+            var activeWorkshop = !failed && !ready && progress.Workshop;
+            bool phaseChanged = workshop != activeWorkshop;
+            if (phaseChanged || (failed && error == null) || ready)
+            {
+                manualUntil = 0;
+                offset = 0;
+            }
+            workshop = activeWorkshop;
+            error = failed ? LoadProgress.Clean(problem) : null;
+            window.gameObject.SetActive(true);
+            if (phaseChanged || ready)
+                Debug.Log("[CommunityPatch] Workshop " + progress.Checked + "/" + progress.WorkshopRows.Count +
+                    " · Activation " + (workshop ? "pending" : progress.Completed + "/" + progress.Rows.Count) +
+                    (news ? " · StartView" : " · fallback"));
+            Render(!ready && !failed && Time.unscaledTime - since >= 60);
+        }
+
+        void Render(bool slow)
+        {
+            int total = Rows.Count;
+            visible = Math.Min(Capacity,total);
+            if (!finished && Time.unscaledTime >= manualUntil)
+            {
+                int index = progress.Focus >= 0 ? progress.Focus : total-1;
+                offset = Math.Max(0,index-visible/2);
+            }
+            offset = Mathf.Clamp(offset,0,total-visible);
+            Layout(slow || failed);
+            title.text = finished ? words.Ready.ToUpperInvariant() : words.Title;
+            step.text = failed ? words.Failed : finished ? words.Complete
+                : words.Step + (workshop || total == 0 ? " 1 / 2" : " 2 / 2");
+            bool pending = !finished && !failed && (workshop || total==0);
+            SetMeter(steam,progress.WorkshopRows.Count==0 && pending ? words.Search : words.Workshop,
+                progress.Checked,progress.WorkshopRows.Count,workshop,false);
+            string caption = failed ? words.Error + " · " +
+                (progress.Focus>=0 ? progress.Rows[progress.Focus].Name : error) : words.Activation;
+            SetMeter(activation,caption,pending ? 0 : progress.Completed,pending ? 0 : progress.Rows.Count,
+                !pending && !workshop,failed);
+            note.gameObject.SetActive(slow || failed);
+            note.text = failed ? words.Warning : words.Slow;
+            proceed.gameObject.SetActive(finished || displayedFailure != null);
+            proceedText.text = finished ? words.Close : words.Continue;
+            switchList.gameObject.SetActive(finished && progress.WorkshopRows.Count>0);
+            switchText.text = workshop ? words.LoadedMods : words.Subscriptions;
+            DrawRows();
+        }
+
+        void Layout(bool showNote)
+        {
+            float scale = Mathf.Max(.1f,view.rect.height/768f);
+            float l = left ? left.rect.width : 0;
+            float r = news ? -news.offsetMin.x : 0;
+            float free = (view.rect.width-l-r)/scale;
+            float width = Mathf.Clamp(free-60,370,628);
+            if (free < 430) scale *= Mathf.Max(.4f,(free-22)/width);
+            float height = Top+visible*RowHeight+14 + (failed ? 95 : finished ? 55 : showNote ? 45 : 0);
+            window.sizeDelta = new Vector2(width,height)*scale;
+            window.anchoredPosition = new Vector2((l-r)*.5f,0);
+            layout.sizeDelta = new Vector2(width,height);
+            layout.localScale = new Vector3(scale,scale,1);
+            var head = (RectTransform)window.Find("Headline");
+            head.sizeDelta = new Vector2(head.sizeDelta.x,36*scale);
+            Place(title.rectTransform,17,0,102,36);
+            Place(step.rectTransform,0,0,17,36,95);
+            Place(viewport,17,Top,17,visible*RowHeight);
+            Place(note.rectTransform,21,height-(failed ? 107 : 55),21,43);
+            Place((RectTransform)proceed.transform,0,height-56,21,38,finished ? 105 : 235);
+            Place((RectTransform)switchList.transform,21,height-56,Mathf.Max(138,width-259),38);
+            bool overflow = Rows.Count>visible;
+            scroll.enabled = overflow;
+            viewport.GetComponent<Image>().raycastTarget = overflow;
+            track.gameObject.SetActive(overflow);
+            if (overflow) Place(track,0,0,0,visible*RowHeight-1,4);
+            foreach (var line in lines)
+            {
+                var rect = line.background.rectTransform;
+                rect.offsetMax = new Vector2(overflow ? -12 : 0,rect.offsetMax.y);
+            }
+        }
+
+        void Scroll(int amount)
+        {
+            if (progress == null) return;
+            manualUntil = Time.unscaledTime+4f;
+            offset = Mathf.Clamp(offset+amount,0,Rows.Count-visible);
+            DrawRows();
+        }
+
+        void DrawRows()
+        {
+            if (Rows.Count > visible)
+            {
+                var height = visible*RowHeight-1;
+                float size = Mathf.Max(24,height*visible/Rows.Count);
+                Place(thumb,0,(height-size)*offset/(Rows.Count-visible),0,size);
+            }
+            for (int i=0;i<lines.Length;i++)
+            {
+                var line = lines[i];
+                line.background.gameObject.SetActive(i<visible);
+                if (i>=visible) continue;
+                var item = Rows[i+offset];
+                bool current = item.State == ModState.Working;
+                bool done = item.State == ModState.Done;
+                bool bad = item.State == ModState.Failed;
+                var color = current ? Blue : done ? Green : bad ? Red : Soft;
+                line.background.color = bad ? RGB(0x633f43) : current ? RGB(0x355975)
+                    : i%2 == 0 ? new Color(0,0,0,.105f) : Color.clear;
+                line.accent.gameObject.SetActive(current || bad);
+                line.accent.color = color;
+                line.icon.Show(item.State,color);
+                line.name.text = item.Name;
+                line.disabled.text = item.Disabled ? words.Disabled : "";
+                Place(line.name.rectTransform,41,0,item.Disabled ? 223 : 128,RowHeight-1);
+                line.name.color = done || current || bad ? Color.white : Soft;
+                line.name.fontStyle = current ? FontStyles.Bold : FontStyles.Normal;
+                line.state.color = color;
+                line.state.text = bad ? words.Error
+                    : current ? (workshop ? words.Checking : words.Loading)
+                    : done ? (workshop ? words.Checked : words.Loaded)
+                    : words.Queued;
+            }
         }
 
         void OnDestroy()
         {
-            if (backdrop) Destroy(backdrop.gameObject);
+            if (window) Destroy(window.gameObject);
             foreach (var group in controls) if (group) Destroy(group);
+        }
+    }
+
+    public sealed class ModScroll : MonoBehaviour, IScrollHandler, IDragHandler
+    {
+        internal Action<int> Move;
+        float drag;
+        public void OnScroll(PointerEventData e)
+        {
+            if (e.scrollDelta.y != 0) Move?.Invoke(e.scrollDelta.y>0 ? -3 : 3);
+        }
+        public void OnDrag(PointerEventData e)
+        {
+            drag += e.delta.y;
+            if (Mathf.Abs(drag)<16) return;
+            Move?.Invoke((int)(drag/16));
+            drag %= 16;
+        }
+    }
+
+    [ExecuteAlways, RequireComponent(typeof(CanvasRenderer))]
+    public sealed class ModGlyph : MaskableGraphic
+    {
+        ModState state;
+        internal void Show(ModState value,Color tint)
+        {
+            color = tint;
+            if (state == value) return;
+            state = value;
+            rectTransform.localRotation = Quaternion.identity;
+            SetVerticesDirty();
+        }
+        void Update()
+        {
+            if (state == ModState.Working) rectTransform.localRotation =
+                Quaternion.Euler(0,0,-Time.unscaledTime*210);
+        }
+        protected override void OnPopulateMesh(VertexHelper mesh)
+        {
+            mesh.Clear();
+            Vector2 origin = rectTransform.rect.center;
+            void Stroke(Vector2 a,Vector2 b,float width)
+            {
+                int first = mesh.currentVertCount;
+                var n = Vector2.Perpendicular((b-a).normalized)*(width*.5f);
+                mesh.AddVert(origin+a-n,color,Vector2.zero);
+                mesh.AddVert(origin+a+n,color,Vector2.zero);
+                mesh.AddVert(origin+b+n,color,Vector2.zero);
+                mesh.AddVert(origin+b-n,color,Vector2.zero);
+                mesh.AddTriangle(first,first+1,first+2);
+                mesh.AddTriangle(first,first+2,first+3);
+            }
+            if (state == ModState.Done)
+            {
+                Stroke(new Vector2(-6,0),new Vector2(-1,-5),2.6f);
+                Stroke(new Vector2(-2,-5),new Vector2(6,5),2.6f);
+            }
+            else if (state == ModState.Failed)
+            {
+                Stroke(new Vector2(-5,-5),new Vector2(5,5),2.5f);
+                Stroke(new Vector2(-5,5),new Vector2(5,-5),2.5f);
+            }
+            else
+            {
+                bool spin = state == ModState.Working;
+                Vector2 Circle(int i) => new Vector2(Mathf.Cos(i*Mathf.PI/16),Mathf.Sin(i*Mathf.PI/16))*(spin ? 6.7f : 4.1f);
+                for (int i=0;i<(spin ? 24 : 32);i++) Stroke(Circle(i),Circle(i+1),spin ? 2.4f : 1.4f);
+            }
         }
     }
 }

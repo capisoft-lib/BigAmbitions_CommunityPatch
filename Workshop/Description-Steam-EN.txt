@@ -1,0 +1,34 @@
+[b]The main menu can appear while your mods are still loading.[/b] Community Patch keeps [b]Continue[/b], [b]Load Game[/b] and [b]Start New Game[/b] locked until your startup mods are ready. You can still open the Mods menu while you wait.
+
+[h2]First launch[/h2]
+[olist]
+[*]Subscribe, enable Community Patch in the Mods menu and wait for the setup prompt at the main menu.
+[*]Select [b]Install and enable[/b]. This adds Doorstop 4.6.0 and the Community Patch plugin to your game folder so the patch can start early. Choose [b]Later[/b] to leave the game folder unchanged. You can run setup again from the mod options.
+[*]Select [b]Quit game[/b], then start Big Ambitions again from Steam. [b]Protection starts after this restart.[/b]
+[/olist]
+
+[h2]Why are there two progress bars?[/h2]
+[list]
+[*][b]Checking Steam Workshop[/b] tracks all your subscriptions. A mod marked [b]Disabled[/b] stays disabled even when its check is complete.
+[*][b]Activating mods[/b] counts the enabled Workshop and local mods needed at startup. Mods that only run in the city load later.
+[/list]
+Once loading succeeds, you can play immediately. The report stays open so you can compare [b]View subscriptions[/b] and [b]View loaded mods[/b] before closing it. The loading window supports all 22 game languages. Setup is available in English and French.
+
+[h2]If a mod fails[/h2]
+Review the failed mods before you load a save. Once loading finishes, you can choose [b]Continue anyway[/b]. Playing without a required mod can damage your save. Back it up first.
+
+[h2]Compatibility and removal[/h2]
+Unofficial mod for Windows x64, tested on Big Ambitions build 3682. Setup checks for conflicting loaders. If you already use another loader, skip installation.
+
+To turn protection off, disable it in the mod options and restart. [b]Unsubscribing leaves the Doorstop files in your game folder.[/b] An installed local copy can still supply the patch.
+
+For full removal, disable protection, quit the game and remove the mod. Only remove the following files if this installation added them and no other mod uses them.
+[code]CommunityPatch.Bridge.dll
+.doorstop_version
+doorstop_config.ini
+winhttp.dll[/code]
+
+[h2]Source and support[/h2]
+[url=https://github.com/capisoft-lib/BigAmbitions_CommunityPatch/tree/feature/local-doorstop-setup]Community Patch source code on GitHub[/url] · [url=https://github.com/NeighTools/UnityDoorstop/releases/tag/v4.6.0]UnityDoorstop 4.6.0[/url]
+
+If this mod makes your game nights easier, you can [url=https://buymeacoffee.com/capitaine]buy me a coffee[/url]. Thank you!

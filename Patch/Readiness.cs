@@ -8,11 +8,11 @@ using BigAmbitions.ModsInternal;
 
 namespace CommunityPatch
 {
-    internal enum GateState { Waiting, Failed, Ready }
+    internal enum GateState { Waiting, Failed, Ready, Acknowledged }
 
     internal sealed class Readiness
     {
-        static readonly ModActivationScope[] Required = {
+        internal static readonly ModActivationScope[] Required = {
             ModActivationScope.Initialization, ModActivationScope.MainMenu
         };
 
@@ -23,7 +23,18 @@ namespace CommunityPatch
         readonly List<Task> jobs = new List<Task>();
         readonly HashSet<(string, Type)> present = new HashSet<(string, Type)>();
         bool faulted;
+        readonly List<string> failures = new List<string>();
+        int playSession, generation;
+        string accepted;
+        internal string FailureKey { get; private set; }
         internal string Problem { get; private set; }
+        internal readonly LoadProgress Progress = new LoadProgress();
+
+        internal LoadProgress Snapshot(string problem)
+        {
+            Progress.Sample(active,problem);
+            return Progress;
+        }
 
         internal Readiness()
         {
@@ -40,6 +51,8 @@ namespace CommunityPatch
 
         internal void Track(Task work)
         {
+            accepted = FailureKey = null;
+            generation++;
             if (work == null) faulted = true;
             else jobs.Add(work);
         }
@@ -49,6 +62,11 @@ namespace CommunityPatch
         {
             bool hasLoader = !ReferenceEquals(loader, null);
             int current = (int)session.GetValue(null);
+            if (current != playSession)
+            {
+                playSession = current;
+                accepted = null;
+            }
             return Evaluate(hasLoader && (int)finished.GetValue(loader) == current
                 && (int)running.GetValue(loader) != current);
         }
@@ -56,6 +74,8 @@ namespace CommunityPatch
         internal GateState Evaluate(bool complete)
         {
             Problem = null;
+            FailureKey = null;
+            failures.Clear();
             for (int i = jobs.Count - 1; i >= 0; --i)
             {
                 var job = jobs[i];
@@ -63,10 +83,14 @@ namespace CommunityPatch
                 if (job.IsFaulted || job.IsCanceled) faulted = true;
                 jobs.RemoveAt(i);
             }
-            if (faulted) return Fail("HGModLoader");
-            if (!complete || jobs.Count > 0) return GateState.Waiting;
-            foreach (var error in ModDiscoveryRegistry.FailedModReasons) return Fail(error.Key);
-            foreach (var error in ModLifecycleLoader.FailedModMessages) return Fail(error.Key);
+            if (jobs.Count > 0 || (!complete && !faulted))
+            {
+                accepted = null;
+                return GateState.Waiting;
+            }
+            if (faulted) Report("loader","HGModLoader",null);
+            foreach (var error in ModDiscoveryRegistry.FailedModReasons) Report("discovery",error.Key,error.Value);
+            foreach (var error in ModLifecycleLoader.FailedModMessages) Report("activation",error.Key,error.Value);
             foreach (var scope in Required)
             {
                 if (!ModDiscoveryRegistry.Entries.TryGetValue(scope, out var expected)) continue;
@@ -76,15 +100,27 @@ namespace CommunityPatch
                         if (entry.Instance != null) present.Add((entry.ModId, entry.Instance.GetType()));
                 foreach (var entry in expected)
                     if (!present.Contains((entry.ModId, entry.EntryType)))
-                        return Fail(entry.ModDisplayName ?? entry.ModId);
+                        Report(scope.ToString(),entry.ModId,entry.EntryType?.FullName,entry.ModDisplayName);
             }
-            return GateState.Ready;
+            if (failures.Count == 0) { accepted = null; return GateState.Ready; }
+            failures.Sort(StringComparer.Ordinal);
+            FailureKey = playSession + ":" + generation + ":" + string.Concat(failures);
+            if (accepted == FailureKey) return GateState.Acknowledged;
+            accepted = null;
+            return GateState.Failed;
         }
 
-        GateState Fail(string problem)
+        void Report(string stage,string id,string detail,string label=null)
         {
-            Problem = problem;
-            return GateState.Failed;
+            if (Problem == null) Problem = label ?? id;
+            failures.Add(stage + ":" + id.Length + ":" + id + ":" + (detail?.Length ?? 0) + ":" + detail);
+        }
+
+        internal bool Accept(string displayed)
+        {
+            if (displayed == null || displayed != FailureKey) return false;
+            accepted = displayed;
+            return true;
         }
     }
 }

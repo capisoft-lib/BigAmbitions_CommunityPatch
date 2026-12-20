@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -8,8 +9,10 @@ using HarmonyLib;
 using Scenes.MainMenu;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using BAModAPI;
+using Steamworks.Ugc;
 
-[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.1.4.0")]
 
 namespace CommunityPatch
 {
@@ -45,6 +48,13 @@ namespace CommunityPatch
         static MethodInfo Target(Type type, string name) =>
             type.GetMethods(AccessTools.allDeclared).Single(m => m.Name == name);
 
+        internal static MethodInfo[] ProgressTargets()
+        {
+            var steam = typeof(ModDiscoveryRegistry).Assembly.GetType("BigAmbitions.ModsInternal.SteamModDownloader",true);
+            return new[] { Target(steam,"GetSubscribedModItems"), Target(steam,"EnsureModInstalled"),
+                Target(typeof(ModLifecycleLoader),"TryLoadDiscoveredEntryAsync") };
+        }
+
         public static void Install(string initialScene)
         {
             if (state != null) return;
@@ -64,7 +74,14 @@ namespace CommunityPatch
                 var guard = new HarmonyMethod(Target(typeof(GameGuard), nameof(Allow))) { priority = Priority.First };
                 var observe = new HarmonyMethod(Target(typeof(GameGuard), nameof(Observe)));
                 foreach (var action in actions) harmony.Patch(action, prefix: guard);
-                foreach (var job in jobs) harmony.Patch(job, postfix: observe);
+                foreach (var job in jobs)
+                    if (job.DeclaringType == typeof(ModDiscoveryRegistry))
+                        harmony.Patch(job, prefix: Hook(nameof(Begin)), postfix: Hook(nameof(Discover)));
+                    else harmony.Patch(job, postfix: observe);
+                var progress = ProgressTargets();
+                harmony.Patch(progress[0],postfix: Hook(nameof(Subscriptions)));
+                harmony.Patch(progress[1],postfix: Hook(nameof(Check)));
+                harmony.Patch(progress[2],postfix: Hook(nameof(Load)));
                 SceneManager.sceneLoaded += OnScene;
                 if (initialScene == "MainMenu") AttachMenu();
             }
@@ -78,6 +95,31 @@ namespace CommunityPatch
         }
 
         static void Observe(Task __result) => state.Track(__result);
+        static HarmonyMethod Hook(string name) => new HarmonyMethod(Target(typeof(GameGuard),name));
+        static void Begin() => state.Progress.Begin();
+        static void Discover(Task __result) { Observe(__result); state.Progress.Discover(__result); }
+        static void Subscriptions(Task<List<Item>> __result) => state.Progress.Subscriptions(__result);
+        static void Check(ulong itemId,Task __result) => state.Progress.Check(itemId,__result);
+        static float nextRepaint;
+        static void Load(ModActivationScope scope,DiscoveredModEntry discoveredEntry,ref Task __result)
+        {
+            state.Progress.Load(scope,discoveredEntry,__result);
+            // Let Unity draw between batches of synchronous callbacks. Only yield
+            // after a completed entry, never defer City or insert a timed delay.
+            if (Application.isEditor || (scope != ModActivationScope.Initialization && scope != ModActivationScope.MainMenu)
+                || __result?.Status != TaskStatus.RanToCompletion || Time.realtimeSinceStartup < nextRepaint
+                || System.Threading.SynchronizationContext.Current?.GetType().Name != "UnitySynchronizationContext") return;
+            nextRepaint = Time.realtimeSinceStartup + 1f/60;
+            __result = Repaint();
+        }
+        static async Task Repaint() { await Task.Yield(); }
+        internal static LoadProgress Snapshot(string problem) => state.Snapshot(problem);
+        internal static string FailureKey => state.FailureKey;
+        internal static void Accept(string displayed)
+        {
+            if (Inspect(out _) == GateState.Failed && state.Accept(displayed))
+                Debug.Log("[CommunityPatch] Player acknowledged the current mod failures.");
+        }
 
         static void OnScene(Scene scene, LoadSceneMode mode)
         {
@@ -96,7 +138,8 @@ namespace CommunityPatch
         static bool Allow()
         {
             // Always sample again on an actual click, even during the UI's refresh interval.
-            return Inspect(out _) == GateState.Ready;
+            var result = Inspect(out _);
+            return result == GateState.Ready || result == GateState.Acknowledged;
         }
 
         internal static GateState Inspect(out string problem)

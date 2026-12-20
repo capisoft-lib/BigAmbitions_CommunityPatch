@@ -27,7 +27,22 @@ public static class CommunityPatchProbe
         Debug.Log("CP-PROBE OK " + name);
     }
 
-    static void CheckSetup(string folder, string data, MethodInfo activate)
+    static FieldInfo open;
+    static Action accept, cancel;
+    static string title;
+
+    static void Present<T>(T header, T body, string yes, string no, Action ok, Action later, bool negative)
+    {
+        title = (string)typeof(T).GetField("Key").GetValue(header);
+        Check(yes == title.Replace("_title","_yes") && no == "cp_later" && !negative
+            && (string)typeof(T).GetField("Key").GetValue(body)==title.Replace("_title","_body"),
+            "native dialog labels " + title);
+        open.SetValue(null,true);
+        accept = () => { open.SetValue(null,false); ok(); };
+        cancel = () => { open.SetValue(null,false); later(); };
+    }
+
+    static MethodInfo CheckSetup(string folder, string data)
     {
         var domain = AppDomain.CurrentDomain;
         var asm = Assembly.LoadFrom(Path.Combine(folder,"CommunityPatchSetup.dll"));
@@ -39,7 +54,23 @@ public static class CommunityPatchProbe
         var entries = (System.Collections.IDictionary)options.GetProperty("RegisteredEntries").GetValue(null);
         var work = (Task)onLoad.Invoke(setup,new object[]{context});
         Check(work.Status==TaskStatus.RanToCompletion,"setup does not wait on loader");
-        setup.GetType().GetField("profile",Instance).SetValue(setup,data);
+        Check(!entries.Contains(folder),"no real installer in Editor");
+        var game = Path.Combine(data,"steamapps","common","TestGame");
+        var gameData = Path.Combine(game,"Big Ambitions_Data");
+        Directory.CreateDirectory(Path.Combine(gameData,"Managed"));
+        foreach (var marker in new[]{"Big Ambitions.exe","UnityPlayer.dll","Big Ambitions_Data/Managed/BigAmbitions.dll"})
+            File.WriteAllText(Path.Combine(game,marker),"fixture");
+        var file = Path.Combine(data,"CommunityPatch","registration.txt");
+        var native = Path.Combine(game,"winhttp.dll");
+        var plugin = Path.Combine(game,"CommunityPatch.Bridge.dll");
+        var hud = Assembly.Load("BigAmbitions").GetType("HudConfirm",true);
+        open = hud.GetField("isOpen",Static);
+        var show = hud.GetField("onShow",Static);
+        var present = typeof(CommunityPatchProbe).GetMethod("Present",Static).MakeGenericMethod(show.FieldType.GetGenericArguments()[0]);
+        var initialize = setup.GetType().GetMethod("Initialize",Instance);
+        initialize.Invoke(setup,new object[]{context,data,gameData});
+        string Status() => (string)setup.GetType().GetField("current",Instance).GetValue(setup);
+        bool Offer() => (bool)setup.GetType().GetMethod("Offer",Instance).Invoke(setup,null);
         void Click(int index)
         {
             var group = entries[folder];
@@ -47,13 +78,45 @@ public static class CommunityPatchProbe
             var action = (Action)list[index].GetType().GetProperty("OnClick").GetValue(list[index]);
             action();
         }
-        string file = Path.Combine(data,"CommunityPatch","registration.txt");
+        Check(Status()=="absent" && !Offer() && !File.Exists(file) && !File.Exists(native),"no implicit consent without UI");
+        Click(1);
+        Check(Status()=="confirm" && !File.Exists(native),"options fallback requires separate confirmation");
         Click(2);
-        Check(!File.Exists(file),"setup disable");
-        activate.Invoke(null,new object[]{"StartupScene",data});
+        Check(Status()=="absent" && !File.Exists(file),"cancel fallback");
+        show.SetValue(null,Delegate.CreateDelegate(show.FieldType,present));
+        Check(Offer() && title=="cp_install_title" && !File.Exists(native),"first launch offers Doorstop");
+        cancel();
+        accept();
+        Check(!File.Exists(file) && !File.Exists(native),"decline and stale callback write nothing");
+        Click(1);
+        accept();
+        Check(title=="cp_restart_title" && Status()=="pending" && File.Exists(plugin) && File.Exists(native)
+            && File.ReadAllLines(file)[1]==folder, "real SDK action installs and asks for restart");
+        cancel();
+        Check(domain.GetData("Capisoft.CommunityPatch.Status")==null,"no immediate activation");
+        show.SetValue(null,null);
+        var bridge = Assembly.LoadFrom(plugin);
+        var entry = bridge.GetType("Doorstop.Entrypoint",true);
+        entry.GetMethod("Start",Static).Invoke(null,null);
+        var activate = entry.GetMethod("Activate",Static);
+        var config = Path.Combine(game,"doorstop_config.ini");
+        Click(1);
+        Check(!File.Exists(file) && File.ReadAllText(config).Contains("\nenabled=false"),"setup disable");
+        activate.Invoke(null,new object[]{"StartupScene",data,game});
         Check((string)domain.GetData("Capisoft.CommunityPatch.Status")=="inactive","no patch without opt-in");
         Click(1);
         Check(File.Exists(file) && File.ReadAllLines(file)[1]==folder,"setup enable from real SDK button");
+        var empty = Path.Combine(data,"Removed");
+        var old = Path.Combine(empty,"ModsLocal","CommunityPatchSetup");
+        Directory.CreateDirectory(Path.Combine(empty,"CommunityPatch"));
+        File.WriteAllText(Path.Combine(empty,"CommunityPatch","registration.txt"),old+"\n"+old);
+        activate.Invoke(null,new object[]{"StartupScene",empty,game});
+        Check(File.ReadAllText(config).Contains("\nenabled=false") &&
+            (string)domain.GetData("Capisoft.CommunityPatch.Status")=="inactive","no remaining mod disables Doorstop");
+        initialize.Invoke(setup,new object[]{context,data,gameData});
+        Check(Status()=="inactive","SDK recognizes disabled Doorstop");
+        Click(1);
+        Check(File.ReadAllText(config).Contains("\nenabled=true") && Status()=="pending","explicit restart reactivation");
         setup.GetType().GetMethod("OnUnloadAsync").Invoke(setup,null);
         Check(!entries.Contains(folder),"setup options removed");
         string path = Path.Combine(folder,"Signed","CommunityPatch.dll");
@@ -62,12 +125,41 @@ public static class CommunityPatchProbe
         {
             bytes[100] ^= 16;
             File.WriteAllBytes(path,bytes);
-            activate.Invoke(null,new object[]{"StartupScene",data});
+            activate.Invoke(null,new object[]{"StartupScene",data,game});
             Check((string)domain.GetData("Capisoft.CommunityPatch.Status")=="rejected"
+                && File.ReadAllText(config).Contains("\nenabled=false")
                 && !domain.GetAssemblies().Any(a=>a.GetName().Name=="CommunityPatch" ||
                     a.GetName().Name=="CommunityPatch.Harmony"),"reject corruption before loading both DLLs");
         }
         finally { bytes[100] ^= 16; File.WriteAllBytes(path,bytes); }
+        initialize.Invoke(setup,new object[]{context,data,gameData});
+        Click(1);
+        Check(Status()=="pending" && File.ReadAllText(config).Contains("\nenabled=true"),
+            "recovered local package reactivates by choice");
+        setup.GetType().GetMethod("OnUnloadAsync").Invoke(setup,null);
+        var item = (ulong)asm.GetType("CommunityPatch.ReleaseKey",true).GetField("WorkshopId",Static).GetValue(null);
+        var id = item == 0 ? "999" : item.ToString();
+        var workshop = Path.Combine(data,"steamapps","workshop","content","1331550",id);
+        foreach (var original in Directory.GetFiles(folder,"*",SearchOption.AllDirectories))
+        {
+            var copy = Path.Combine(workshop,original.Substring(folder.Length+1));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy));
+            File.Copy(original,copy);
+        }
+        File.WriteAllText(Path.Combine(data,"steam_mod_manifest.txt"),id+"\n");
+        var published = Activator.CreateInstance(api,new object[]{workshop,id,null});
+        var companion = Activator.CreateInstance(setup.GetType());
+        initialize.Invoke(companion,new object[]{published,data,gameData});
+        initialize.Invoke(setup,new object[]{context,data,gameData});
+        Check(entries.Contains(id) && !entries.Contains(folder),"only Workshop shows SDK options with two copies");
+        setup.GetType().GetMethod("OnUnloadAsync").Invoke(companion,null);
+        setup.GetType().GetMethod("OnUnloadAsync").Invoke(setup,null);
+        File.WriteAllText(Path.Combine(data,"steam_mod_manifest.txt"),"");
+        initialize.Invoke(setup,new object[]{context,data,gameData});
+        Check(entries.Contains(folder) && !entries.Contains(id),"SDK options return to local when Workshop disabled");
+        setup.GetType().GetMethod("OnUnloadAsync").Invoke(setup,null);
+        File.WriteAllText(Path.Combine(data,"steam_mod_manifest.txt"),id+"\n");
+        return activate;
     }
 
     static void CheckMenu(Type guard, MethodInfo[] actions, MethodInfo[] jobs)
@@ -109,7 +201,8 @@ public static class CommunityPatchProbe
         Assembly.Load("HGPlugins").GetType("Localizor.LocalizorManager").GetField("LoadedLocaleValue",Static).SetValue(null,"fr");
         var refresh = presenter.GetType().GetMethod("Refresh",Instance);
         presenter.GetType().GetMethod("Start",Instance).Invoke(presenter,null);
-        var message = (TextMeshProUGUI)presenter.GetType().GetField("status",Instance).GetValue(presenter);
+        var panel = (RectTransform)presenter.GetType().GetField("window",Instance).GetValue(presenter);
+        var message = panel.Find("Content/Activation/Phase").GetComponent<TextMeshProUGUI>();
         Check(!next.IsInteractable() && !load.IsInteractable() && !fresh.IsInteractable() && options.IsInteractable(),
             "only launch buttons disabled");
         Check(message.gameObject.activeInHierarchy,"waiting message");
@@ -119,18 +212,133 @@ public static class CommunityPatchProbe
             camera.Render();
             var saved = RenderTexture.active;
             RenderTexture.active=target;
-            var strip=new Texture2D(1280,100,TextureFormat.RGB24,false);
-            strip.ReadPixels(new Rect(0,620,1280,100),0,0);
+            var strip=new Texture2D(target.width,target.height,TextureFormat.RGB24,false);
+            strip.ReadPixels(new Rect(0,0,target.width,target.height),0,0);
             strip.Apply();
             File.WriteAllBytes(Path.Combine(Directory.GetParent(Application.dataPath).Parent.FullName,name+".png"),strip.EncodeToPNG());
             RenderTexture.active=saved;
             UnityEngine.Object.DestroyImmediate(strip);
         }
         Capture("waiting");
+        var records = new[]{"Alfa Romeo Giulia Quadrifoglio (2016)","Nissan Skyline GT-R R34 (2002)",
+            "Nissan GT-R R35 Nismo","BMW X6 M (2010)","Mitsubishi Lancer Evolution X (2015)",
+            "Fishing Mod","Vord Pocus 2006 ZX4","Porsche Cayenne Turbo GT 2024","BMW X6 M Competition (G06)",
+            "Caterham Superlight R500","Opel Combo E (2018)","Lamborghini Urus","Helicopter","Camera Tools",
+            "DeLorean","SpawnACar","Community Patch","UFO","Apache","Charging Stations"};
+        var phase = new TaskCompletionSource<bool>();
+        var pending = new TaskCompletionSource<bool>();
+        guard.GetMethod("Begin",Static).Invoke(null,null);
+        guard.GetMethod("Discover",Static).Invoke(null,new object[]{phase.Task});
+        var subscribed = guard.GetMethod("Subscriptions",Static);
+        var taskType = subscribed.GetParameters()[0].ParameterType;
+        var listType = taskType.GetGenericArguments()[0];
+        var itemType = listType.GetGenericArguments()[0];
+        var list = (System.Collections.IList)Activator.CreateInstance(listType);
+        var enabled = (System.Collections.Generic.HashSet<ulong>)jobs[1].DeclaringType.Assembly
+            .GetType("BigAmbitions.ModsInternal.ModManifest").GetField("ModIds",Static).GetValue(null);
+        for (int i=0;i<records.Length;i++)
+        {
+            if (i != 7) enabled.Add((ulong)i+1);
+            var item = Activator.CreateInstance(itemType);
+            var key = itemType.GetField("_id",Instance);
+            var id = Activator.CreateInstance(key.FieldType);
+            key.FieldType.GetField("Value",Instance).SetValue(id,(ulong)i+1);
+            key.SetValue(item,id);
+            itemType.GetProperty("Title",Instance).SetValue(item,records[i]);
+            list.Add(item);
+            if (i<=8) guard.GetMethod("Check",Static).Invoke(null,new object[]{(ulong)i+1,i==8?pending.Task:Task.CompletedTask});
+        }
+        var task = typeof(Task).GetMethod("FromResult",Static).MakeGenericMethod(listType).Invoke(null,new object[]{list});
+        subscribed.Invoke(null,new object[]{task});
+        refresh.Invoke(presenter,null);
+        var proportion = (RectTransform)panel.Find("Content/Workshop/Progress/Completed");
+        string Text(string label) => panel.Find("Content/"+label).GetComponent<TMP_Text>().text;
+        Check(Text("Workshop/Percent")=="40 %" && Text("Workshop/Count")=="8 / 20" && Mathf.Approximately(proportion.anchorMax.x,.4f),
+            "Steam count, percentage and bar agree");
+        Check(Text("Mods/Row4/Disabled")=="Désactivé" && Text("Mods/Row5/Disabled")=="" &&
+            Text("Activation/Count")=="","inactive subscription flagged separately before activation");
+        Check(Text("Mods/Row5/Name")==records[8] && Text("Mods/Row5/State")=="Vérification…","current Workshop item follows progress");
+        var icon = (RectTransform)panel.Find("Content/Mods/Row5/Icon");
+        var center = icon.TransformPoint(icon.rect.center);
+        icon.localRotation=Quaternion.Euler(0,0,133);
+        Check(Vector3.Distance(center,icon.TransformPoint(icon.rect.center))<.001f,"spinner stays centered during rotation");
+        icon.localRotation=Quaternion.identity;
+        var proceed = panel.Find("Content/ContinueAnyway").GetComponent<Button>();
+        Check(!proceed.gameObject.activeSelf && !load.IsInteractable(),"no override while loading");
+        Capture("workshop");
+        presenter.GetType().GetMethod("Scroll",Instance).Invoke(presenter,new object[]{500});
+        Check(Text("Mods/Row9/Name")==records.Last(),"scrolling reaches last mod");
+        pending.SetResult(true);
+        for (int i=9;i<records.Length;i++)
+            guard.GetMethod("Check",Static).Invoke(null,new object[]{(ulong)i+1,Task.CompletedTask});
+        phase.SetResult(true);
+        var registry = jobs[1].DeclaringType;
+        var known = (System.Collections.IDictionary)registry.GetProperty("Entries",Static).GetValue(null);
+        var loaded = (System.Collections.IDictionary)jobs.Last().DeclaringType.GetField("ActiveEntriesByScope",Static).GetValue(null);
+        var scope = Enum.Parse(known.GetType().GetGenericArguments()[0],"Initialization");
+        System.Collections.IList MakeList(System.Collections.IDictionary targetDict)
+        {
+            var values = (System.Collections.IList)Activator.CreateInstance(targetDict.GetType().GetGenericArguments()[1]);
+            targetDict[scope]=values;
+            return values;
+        }
+        var planned = MakeList(known);
+        var actual = MakeList(loaded);
+        var setupType = AppDomain.CurrentDomain.GetAssemblies().Single(a=>a.GetName().Name=="CommunityPatchSetup").GetType("CommunityPatch.SetupMod");
+        var loadTask = new TaskCompletionSource<bool>();
+        for (int i=0;i<records.Length;i++)
+        {
+            var entry = Activator.CreateInstance(planned.GetType().GetGenericArguments()[0]);
+            entry.GetType().GetProperty("ModId").SetValue(entry,i.ToString());
+            entry.GetType().GetProperty("ModDisplayName").SetValue(entry,records[i]);
+            entry.GetType().GetProperty("EntryType").SetValue(entry,setupType);
+            planned.Add(entry);
+            if (i<12)
+            {
+                var active = Activator.CreateInstance(actual.GetType().GetGenericArguments()[0]);
+                active.GetType().GetProperty("ModId").SetValue(active,i.ToString());
+                active.GetType().GetProperty("Instance").SetValue(active,Activator.CreateInstance(setupType));
+                actual.Add(active);
+            }
+            if (i==12) guard.GetMethod("Load",Static).Invoke(null,new object[]{scope,entry,loadTask.Task});
+        }
+        refresh.Invoke(presenter,null);
+        Check(Text("Activation/Percent")=="60 %" && Text("Activation/Count")=="12 / 20" && Text("Mods/Row5/State")=="Chargement…",
+            "activation count switches to discovered startup mods");
+        Check(Text("Workshop/Count")=="20 / 20" && Text("Workshop/Percent")=="100 %" &&
+            Mathf.Approximately(proportion.anchorMax.x,1f),"first meter stays complete during activation");
+        Capture("activation");
+        Assembly.Load("HGPlugins").GetType("Localizor.LocalizorManager").GetField("LoadedLocaleValue",Static).SetValue(null,"en");
+        refresh.Invoke(presenter,null);
+        Check(Text("Activation/Percent")=="60%" && Text("Mods/Row5/State")=="Loading…","English progress labels");
+        Capture("activation-en");
+        Assembly.Load("HGPlugins").GetType("Localizor.LocalizorManager").GetField("LoadedLocaleValue",Static).SetValue(null,"fr");
+        loadTask.SetResult(true);
+        for (int i=actual.Count;i<planned.Count;i++)
+        {
+            var active = Activator.CreateInstance(actual.GetType().GetGenericArguments()[0]);
+            active.GetType().GetProperty("ModId").SetValue(active,i.ToString());
+            active.GetType().GetProperty("Instance").SetValue(active,Activator.CreateInstance(setupType));
+            actual.Add(active);
+        }
         loader.GetType().GetField("_initializedPlaySessionId",Instance).SetValue(loader,77);
         refresh.Invoke(presenter,null);
-        Check(!next.IsInteractable() && load.IsInteractable() && fresh.IsInteractable() && !message.gameObject.activeInHierarchy,
-            "ready preserves native Continue restrictions");
+        refresh.Invoke(presenter,null);
+        Check(!next.IsInteractable() && load.IsInteractable() && fresh.IsInteractable() && message.gameObject.activeInHierarchy
+            && Text("ContinueAnyway/Action")=="Fermer" && Text("Activation/Percent")=="100 %",
+            "report stays visible and preserves native Continue restrictions");
+        Capture("complete");
+        var switcher = panel.Find("Content/SwitchList").GetComponent<Button>();
+        switcher.onClick.Invoke();
+        Check(Text("Mods/Row7/Disabled")=="Désactivé" && Text("Mods/Row7/State")=="Vérifié","review subscriptions after completion");
+        Capture("subscriptions");
+        switcher.onClick.Invoke();
+        Check(Text("Mods/Row7/State")=="Chargé" && Text("Mods/Row7/Disabled")=="","review activated mods after completion");
+        proceed.onClick.Invoke();
+        refresh.Invoke(presenter,null);
+        Check(!panel.gameObject.activeSelf && load.IsInteractable(),"dismissed report stays closed");
+        planned.Clear();
+        actual.Clear();
         var allow = guard.GetMethod("Allow",Static);
         Check((bool)allow.Invoke(null,null),"ready permits actions");
         // Verify the next play session without opening a character or a save.
@@ -149,6 +357,16 @@ public static class CommunityPatchProbe
         refresh.Invoke(presenter,null);
         Check(!fresh.IsInteractable() && message.text.Contains("Broken Mod"),"failed mod is named");
         Capture("failed");
+        Check(proceed.gameObject.activeInHierarchy && Text("ContinueAnyway/Action")=="Continuer malgré tout","localized choice after failure");
+        failures["Another Mod"]="later error";
+        proceed.onClick.Invoke();
+        Check(!(bool)allow.Invoke(null,null) && !load.IsInteractable(),"stale decision cannot skip an unseen error");
+        proceed.onClick.Invoke();
+        Check((bool)allow.Invoke(null,null) && load.IsInteractable() && fresh.IsInteractable() &&
+            !next.IsInteractable() && !panel.gameObject.activeSelf,"explicit override preserves native availability");
+        failures["Third Mod"]="new error";
+        refresh.Invoke(presenter,null);
+        Check(!(bool)allow.Invoke(null,null) && proceed.gameObject.activeInHierarchy,"new error relocks after override");
         failures.Clear();
         refresh.Invoke(presenter,null);
         Check(fresh.IsInteractable(),"recovered after mod removal");
@@ -159,7 +377,6 @@ public static class CommunityPatchProbe
     public static void Run()
     {
         string managed = Arg("-cpManaged");
-        string output = Arg("-cpOutput");
         string data = Directory.GetParent(Application.dataPath).FullName;
         string folder = Path.Combine(data,"ModsLocal","CommunityPatchSetup");
         ResolveEventHandler find = (sender,a) => {
@@ -172,12 +389,8 @@ public static class CommunityPatchProbe
         domain.AssemblyResolve += find;
         try
         {
-            var bridge = Assembly.LoadFrom(Path.Combine(output,"Doorstop","CommunityPatch.Bridge.dll"));
-            var entry = bridge.GetType("Doorstop.Entrypoint",true);
-            entry.GetMethod("Start",Static).Invoke(null,null);
-            var activate = entry.GetMethod("Activate",Static);
-            CheckSetup(folder,data,activate);
-            activate.Invoke(null,new object[]{"StartupScene",data});
+            var activate = CheckSetup(folder,data);
+            activate.Invoke(null,new object[]{"StartupScene",data,Path.Combine(data,"steamapps","common","TestGame")});
             Check((string)domain.GetData("Capisoft.CommunityPatch.Status")=="active","signed package in Unity");
             var patch = domain.GetAssemblies().Single(a=>a.GetName().Name=="CommunityPatch");
             var guard = patch.GetType("CommunityPatch.GameGuard",true);
@@ -186,7 +399,8 @@ public static class CommunityPatchProbe
             guard.GetMethod("Install",Static).Invoke(null,new object[]{"StartupScene"});
             var actions = (MethodInfo[])guard.GetMethod("Actions",Static).Invoke(null,null);
             var jobs = (MethodInfo[])guard.GetMethod("Jobs",Static).Invoke(null,null);
-            foreach (var target in actions.Concat(jobs))
+            var monitors = (MethodInfo[])guard.GetMethod("ProgressTargets",Static).Invoke(null,null);
+            foreach (var target in actions.Concat(jobs).Concat(monitors))
             {
                 var info = harmony.GetMethod("GetPatchInfo",Static).Invoke(null,new object[]{target});
                 var owners = (System.Collections.IEnumerable)info.GetType().GetProperty("Owners").GetValue(info);

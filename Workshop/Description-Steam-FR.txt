@@ -1,0 +1,34 @@
+[b]Le menu principal peut apparaître pendant que tes mods se chargent encore.[/b] Community Patch bloque [b]Continuer[/b], [b]Charger[/b] et [b]Nouvelle partie[/b] jusqu’à ce que les mods nécessaires au démarrage soient prêts. Le menu Mods reste accessible pendant l’attente.
+
+[h2]Premier lancement[/h2]
+[olist]
+[*]Abonne-toi, active Community Patch dans le menu Mods et attends la demande d’installation au menu principal.
+[*]Choisis [b]Installer et activer[/b]. Cette étape ajoute Doorstop 4.6.0 et le module de Community Patch au dossier du jeu pour que le correctif puisse démarrer assez tôt. Le bouton [b]Plus tard[/b] laisse le dossier du jeu intact. Tu pourras reprendre l’installation dans les options du mod.
+[*]Choisis [b]Quitter le jeu[/b], puis relance Big Ambitions depuis Steam. [b]La protection prend effet après cette relance.[/b]
+[/olist]
+
+[h2]Pourquoi deux barres de progression ?[/h2]
+[list]
+[*][b]Vérification du Workshop[/b] suit tous tes abonnements. Un mod marqué [b]Désactivé[/b] le reste après la vérification.
+[*][b]Activation des mods[/b] compte les mods actifs du Workshop et des dossiers locaux nécessaires au démarrage. Les mods propres à la ville se chargent plus tard.
+[/list]
+Dès que le chargement réussit, tu peux jouer. Le bilan reste ouvert pour comparer les listes [b]Voir les abonnements[/b] et [b]Voir les mods chargés[/b]. La fenêtre de chargement prend en charge les 22 langues du jeu. L’installation est disponible en français et en anglais.
+
+[h2]Si un mod échoue[/h2]
+Consulte la liste des erreurs avant de charger une partie. Une fois le chargement terminé, tu peux choisir [b]Continuer malgré tout[/b]. Jouer sans un mod requis peut endommager ta sauvegarde. Fais-en d’abord une copie.
+
+[h2]Compatibilité et désinstallation[/h2]
+Mod non officiel pour Windows x64, testé sur le build 3682 de Big Ambitions. L’installation vérifie les conflits avec d’autres chargeurs. Si tu en utilises déjà un, évite cette installation.
+
+Pour désactiver la protection, coupe-la dans les options du mod et relance le jeu. [b]Le désabonnement laisse les fichiers de Doorstop dans le dossier du jeu.[/b] Une copie locale du mod peut encore charger le correctif.
+
+Pour tout retirer, désactive la protection, quitte le jeu et retire le mod. Supprime uniquement les fichiers suivants si cette installation les a ajoutés et qu’aucun autre mod ne les utilise.
+[code]CommunityPatch.Bridge.dll
+.doorstop_version
+doorstop_config.ini
+winhttp.dll[/code]
+
+[h2]Code et soutien[/h2]
+[url=https://github.com/capisoft-lib/BigAmbitions_CommunityPatch/tree/feature/local-doorstop-setup]Code de Community Patch sur GitHub[/url] · [url=https://github.com/NeighTools/UnityDoorstop/releases/tag/v4.6.0]UnityDoorstop 4.6.0[/url]
+
+Si ce mod te rend service, tu peux [url=https://buymeacoffee.com/capitaine]m’offrir un café[/url]. Merci !

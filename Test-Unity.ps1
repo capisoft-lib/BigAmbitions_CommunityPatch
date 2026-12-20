@@ -31,7 +31,9 @@ if (!(Test-Path -LiteralPath "$project/Assets/TextMesh Pro/Resources/TMP Setting
 [IO.File]::WriteAllText("$project/Packages/manifest.json",'{"dependencies":{"com.unity.ugui":"1.0.0","com.unity.textmeshpro":"3.0.7","com.unity.modules.imgui":"1.0.0","com.unity.modules.physics":"1.0.0","com.unity.modules.audio":"1.0.0","com.unity.modules.animation":"1.0.0","com.unity.modules.imageconversion":"1.0.0"}}')
 Copy-Item -LiteralPath "$output/CommunityPatchSetup" -Destination "$project/ModsLocal" -Recurse -Force
 $log = Join-Path $base 'UnityProbe.log'
-$raw = & unity --format json run $project --editor-version $ExpectedUnityVersion --timeout 200 -- -executeMethod CommunityPatchProbe.Run -logFile $log -cpManaged $managed -cpOutput $output
+$info = (& unity --format json projects info $project | Out-String) | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$info.success -or $info.data.version -ne $ExpectedUnityVersion) { throw 'Unexpected Unity probe project.' }
+$raw = & unity --format json run $project --editor-version $ExpectedUnityVersion --timeout 200 -- -executeMethod CommunityPatchProbe.Run -logFile $log -cpManaged $managed
 $code = $LASTEXITCODE
 if (Test-Path -LiteralPath $log) {
     Select-String -LiteralPath $log -Pattern 'CP-PROBE|error CS|Exception:|CommunityPatch\]' | Select-Object -Last 35 | ForEach-Object Line
