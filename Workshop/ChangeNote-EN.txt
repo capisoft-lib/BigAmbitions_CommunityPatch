@@ -1,1 +1,1 @@
-First Workshop test for Big Ambitions build 3682. Includes the in-game installer, two progress bars and a reviewable loading report.
+Added a video showing installation and a complete startup. Shortened the title to fit the in-game Mods menu. The mod files are unchanged.

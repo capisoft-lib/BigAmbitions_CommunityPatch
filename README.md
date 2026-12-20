@@ -12,15 +12,17 @@ The signed **0.1.4** patch includes a loading window in all 22 game languages. T
 
 On success the launch controls unlock immediately. The report stays open until you select **Close**. Switch between **View subscriptions** and **View loaded mods** to compare the lists. If loading finishes with errors, review the failed mods before choosing **Continue anyway**. Playing without required mods may damage your save. A timeout never bypasses the check.
 
-This build passed 86 standalone checks and 67 Unity checks. A Steam launch on build 3682 verified the signed local patch with 58 Workshop subscriptions and 37 startup mods. The test stopped at the main menu.
+This build passed 86 standalone checks and 67 Unity checks. On build 3682, the local test covered 58 subscriptions and 37 startup mods. A second test installed the Workshop version from the in-game prompt with the local copy and previous loader removed. After a Steam restart, the log confirmed the signed Workshop patch in `StartupScene`, 59/59 subscriptions checked and 37/37 startup mods ready. Both tests stopped at the main menu.
 
-For a Workshop test, subscribe and enable Community Patch in the Mods menu. For local testing, copy the full `CommunityPatchSetup` directory to `ModsLocal` and launch Big Ambitions through Steam. Select **Install and enable** at the main menu, then **Quit game** and launch it again from Steam. **Later** at the first prompt leaves the game unchanged. The mod options offer the same installation if the dialog is unavailable.
+For a Workshop test, subscribe, enable Community Patch in the Mods menu and close that menu. For local testing, copy the full `CommunityPatchSetup` directory to `ModsLocal` and launch Big Ambitions through Steam. Select **Install and enable** at the main menu, then **Quit game** and launch it again from Steam. **Later** at the first prompt leaves the game unchanged. The mod options offer the same installation if the dialog is unavailable.
 
 The installer works offline. The build verifies the pinned [UnityDoorstop 4.6.0 distribution](https://github.com/NeighTools/UnityDoorstop/releases/tag/v4.6.0) and includes its unpacked x64 files and LGPL license. The installer verifies the signed mod and checks each file against the hashes built into the setup assembly. It refuses to overwrite an existing installation. The first session remains unprotected. Check for **Load protection is on** in the mod options after restarting.
 
 On each launch with consent, the bridge checks enabled Workshop items in the game's Steam library, including the registered item if stored in another library. It prefers a valid signed Workshop copy, then checks `ModsLocal/CommunityPatchSetup`. Both copies must use the installed bridge's signing identity. Explicitly disabling protection overrides both. If neither source is usable, the bridge skips the patch and switches our own unchanged Doorstop configuration off for subsequent launches. To resume, enable protection in the mod options and restart. The native files stay on disk.
 
 The first private build identifies eligible items by exact enabled ID in the game's manifest and package signature. For a build restricted to an existing Workshop item, pass its numeric ID with `-WorkshopItemId`. See the [English](Workshop/Description-Steam-EN.txt) and [French](Workshop/Description-Steam-FR.txt) installation and removal instructions.
+
+Maintainers can run `./Workshop/Prepare-Descriptions.ps1 -VideoId $videoId -Destination $privateFolder` to generate both Steam descriptions outside this repository. Point the uploader's language entries to those files to keep the unlisted video link out of Git.
 
 ## Release files for v0.1.0
 
@@ -89,7 +91,7 @@ Sur un nouveau poste de développement uniquement, ajouter `-InitDevKey` au prem
 
 ## Essai volontaire sur un poste de test
 
-1. Utiliser une installation compatible sans autre chargeur et un profil de test. Pour le Workshop, s’abonner et activer le mod dans le jeu. Pour un essai local, copier le dossier complet `CommunityPatchSetup` dans `ModsLocal`. Garder ensemble les fichiers du même build.
+1. Utiliser une installation compatible sans autre chargeur et un profil de test. Pour le Workshop, s’abonner, activer le mod dans le jeu et fermer le menu Mods. Pour un essai local, copier le dossier complet `CommunityPatchSetup` dans `ModsLocal`. Garder ensemble les fichiers du même build.
 2. Lancer le jeu depuis Steam. Au menu principal, choisir **Installer et activer** ou **Plus tard**. Le second choix laisse le jeu intact. Les options de CommunityPatchSetup permettent de retrouver l’installation.
 3. Après confirmation, le mod vérifie la signature et les empreintes des fichiers locaux. Il ajoute `CommunityPatch.Bridge.dll`, `.doorstop_version`, `doorstop_config.ini` et `winhttp.dll` dans le dossier du jeu et enregistre le consentement dans le profil. Si un autre chargeur est détecté, le mod refuse de le remplacer.
 4. Choisir **Quitter le jeu** et le relancer depuis Steam. La première session reste sans protection. Vérifier ensuite **Protection du chargement active** dans les options.
@@ -105,9 +107,9 @@ Cette signature ne constitue pas un certificat Authenticode. Elle suppose une in
 
 ## Contrôles encore à mener sous Steam
 
-- Refaire le parcours d’installation complet sur un profil vierge. Le lancement Steam avec le module déjà installé a été vérifié sur le build 3682 jusqu’au bilan et à sa fermeture.
+- Refaire le parcours d’installation sur un profil vierge. Le test du Workshop sur le build 3682 a utilisé un profil existant sans copie locale ni chargeur installé. Après installation et relance, le journal confirme 59 abonnements vérifiés et 37 mods prêts.
 - Mod lent avant et après le mod de configuration, échec de découverte, absence de mods de menu et validation du délai sans déverrouillage.
 - Clics et clavier sur les trois parcours avec une sauvegarde de test et ses avertissements natifs.
-- Retour depuis la ville, changement des mods, désactivation et désabonnement à une éventuelle version Workshop.
+- Retour depuis la ville, changement des mods, désactivation et désabonnement à la version Workshop.
 
 Les tests automatisés de ce dossier ne déclenchent aucune de ces actions sur l’installation du joueur.

@@ -1,8 +1,11 @@
 [b]Le menu principal peut apparaître pendant que tes mods se chargent encore.[/b] Community Patch bloque [b]Continuer[/b], [b]Charger[/b] et [b]Nouvelle partie[/b] jusqu’à ce que les mods nécessaires au démarrage soient prêts. Le menu Mods reste accessible pendant l’attente.
 
+[h2]L’installation et le chargement complet en vidéo[/h2]
+{{DEMO_VIDEO_URL}}
+
 [h2]Premier lancement[/h2]
 [olist]
-[*]Abonne-toi, active Community Patch dans le menu Mods et attends la demande d’installation au menu principal.
+[*]Abonne-toi, active Community Patch dans le menu Mods, puis ferme ce menu et attends la demande d’installation.
 [*]Choisis [b]Installer et activer[/b]. Cette étape ajoute Doorstop 4.6.0 et le module de Community Patch au dossier du jeu pour que le correctif puisse démarrer assez tôt. Le bouton [b]Plus tard[/b] laisse le dossier du jeu intact. Tu pourras reprendre l’installation dans les options du mod.
 [*]Choisis [b]Quitter le jeu[/b], puis relance Big Ambitions depuis Steam. [b]La protection prend effet après cette relance.[/b]
 [/olist]

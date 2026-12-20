@@ -1,8 +1,11 @@
 [b]The main menu can appear while your mods are still loading.[/b] Community Patch keeps [b]Continue[/b], [b]Load Game[/b] and [b]Start New Game[/b] locked until your startup mods are ready. You can still open the Mods menu while you wait.
 
+[h2]Watch the installation and a full startup[/h2]
+{{DEMO_VIDEO_URL}}
+
 [h2]First launch[/h2]
 [olist]
-[*]Subscribe, enable Community Patch in the Mods menu and wait for the setup prompt at the main menu.
+[*]Subscribe, enable Community Patch in the Mods menu, then close that menu and wait for the setup prompt.
 [*]Select [b]Install and enable[/b]. This adds Doorstop 4.6.0 and the Community Patch plugin to your game folder so the patch can start early. Choose [b]Later[/b] to leave the game folder unchanged. You can run setup again from the mod options.
 [*]Select [b]Quit game[/b], then start Big Ambitions again from Steam. [b]Protection starts after this restart.[/b]
 [/olist]
