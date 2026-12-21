@@ -32,6 +32,8 @@ namespace CommunityPatch
         string error;
         WindowText words;
         Button proceed, switchList, resume, nativeContinue;
+        DependencyButton enableAll;
+        TextMeshProUGUI enableAllText;
         TMP_Text nativeCaption;
         TextMeshProUGUI resumeText;
         Image primarySkin, secondarySkin;
@@ -50,8 +52,8 @@ namespace CommunityPatch
             internal Image background, accent;
             internal TextMeshProUGUI name, state, disabled;
             internal ModGlyph icon;
-            internal DependencyButton action;
-            internal TextMeshProUGUI caption, detail;
+            internal DependencyButton action, link;
+            internal TextMeshProUGUI caption, detail, linkCaption;
         }
 
         sealed class Meter
@@ -135,6 +137,17 @@ namespace CommunityPatch
                 row.action = (DependencyButton)ActionButton("Resolve",secondarySkin,RGB(0x536d82),out row.caption,rect);
                 Place(row.caption.rectTransform,5,0,5,29);
                 row.action.onClick.AddListener(() => Resolve(row.action));
+                row.link = (DependencyButton)ActionButton("WorkshopLink",secondarySkin,RGB(0x4a5b6a),out row.linkCaption,rect);
+                Place(row.linkCaption.rectTransform,4,0,20,29);
+                // Draw the external-link arrow without relying on glyphs in the current locale's font.
+                var arrow = Rect(row.link.transform,"Arrow");
+                Place(arrow,0,10,8,9,9);
+                Fixed(Box(arrow,"Top",Color.white).rectTransform,1,0,8,2);
+                Fixed(Box(arrow,"Right",Color.white).rectTransform,7,0,2,8);
+                var stem = Box(arrow,"Stem",Color.white).rectTransform;
+                Fixed(stem,0,7.5f,11,2);
+                stem.localRotation = Quaternion.Euler(0,0,45);
+                row.link.onClick.AddListener(() => OpenWorkshop(row.link));
             }
             track = Box(viewport,"ScrollTrack",RGB(0x2a343e)).rectTransform;
             thumb = Box(track,"Thumb",RGB(0x93a4b0)).rectTransform;
@@ -158,6 +171,8 @@ namespace CommunityPatch
             });
             resume = ActionButton("Continue",primarySkin,RGB(0x78b74c),out resumeText);
             resume.onClick.AddListener(Resume);
+            enableAll = (DependencyButton)ActionButton("EnableAll",primarySkin,RGB(0x78b74c),out enableAllText,layout);
+            enableAll.onClick.AddListener(() => Resolve(enableAll));
             tooltip = Box(layout,"DependencyDetails",RGB(0x1d2b37)).rectTransform;
             tooltipText = Label(tooltip,"Details",14,Color.white,TextAlignmentOptions.MidlineLeft);
 #pragma warning disable CS0618
@@ -357,19 +372,43 @@ namespace CommunityPatch
             if (window && Time.unscaledTime >= nextPoll) Refresh();
         }
 
+        void OpenWorkshop(DependencyButton button)
+        {
+            var row = button.Row;
+            if (!button.isActiveAndEnabled || Suggestions == 0 || row == null ||
+                row.Action != DependencyAction.Subscribe || !dependencies.Rows.Contains(row)) return;
+            SteamWorkshop.OpenItem(row.Id);
+        }
+
+        void Reload(ReloadPlan plan)
+        {
+            since = Time.unscaledTime;
+            manualUntil = offset = 0;
+            hovered = null;
+            GameGuard.Reload(dependencies,plan);
+        }
+
         void Resolve(DependencyButton button)
         {
             if (!button.isActiveAndEnabled || Suggestions == 0) return;
             var state = GameGuard.Inspect(out _);
-            if ((finished && state == GateState.Ready) || (failed && state == GateState.Failed))
-                dependencies.Choose(button.Row,button.Choice,Time.unscaledTime);
+            if ((finished && state == GateState.Ready) || (failed && state == GateState.Failed &&
+                displayedFailure == GameGuard.FailureKey))
+            {
+                if (button == enableAll)
+                {
+                    var plan = dependencies.EnableAll(button.Batch,Time.unscaledTime);
+                    if (plan != null) Reload(plan);
+                }
+                else dependencies.Choose(button.Row,button.Choice,Time.unscaledTime);
+            }
             Refresh();
             if (window.gameObject.activeSelf && finished) Render(false);
         }
 
         bool PollDependencies()
         {
-            if (Application.isEditor || progress == null ||
+            if (Application.isEditor || GameGuard.Reloading || progress == null ||
                 (progress.Workshop && progress.WorkshopRows.Count == 0)) return false;
             return dependencies.Poll(progress.Generation,Time.unscaledTime);
         }
@@ -378,7 +417,7 @@ namespace CommunityPatch
         {
             var state = GameGuard.Inspect(out var problem);
             bool ready = state == GateState.Ready || state == GateState.Acknowledged;
-            nextPoll = Time.unscaledTime + (ready ? .2f : workshop ? .05f : .016f);
+            nextPoll = Time.unscaledTime + (GameGuard.Reloading ? 0f : ready ? .2f : workshop ? .05f : .016f);
             foreach (var group in controls)
                 if (group && group.interactable != ready) group.interactable = ready;
             if (state == GateState.Acknowledged)
@@ -389,10 +428,23 @@ namespace CommunityPatch
                 return;
             }
             var locale = WindowText.For(LocalizorManager.LoadedLocale);
+            if (finished && ready && !window.gameObject.activeSelf) return;
+            if (!finished || !ready) progress = GameGuard.Snapshot(problem);
+            bool updated = PollDependencies();
+            if (!GameGuard.Reloading && (ready || state == GateState.Failed))
+            {
+                var plan = dependencies.EnableDownloaded(Time.unscaledTime);
+                if (plan != null)
+                {
+                    Reload(plan);
+                    Refresh();
+                    return;
+                }
+            }
             if (finished && ready)
             {
-                if (window.gameObject.activeSelf && (PollDependencies() || locale != words || layoutSize != view.rect.size ||
-                    (ResumeCaption() ?? "") != resumeText.text))
+                if (updated || locale != words || layoutSize != view.rect.size ||
+                    (ResumeCaption() ?? "") != resumeText.text)
                 {
                     words = locale;
                     Render(false);
@@ -405,8 +457,6 @@ namespace CommunityPatch
             words = locale;
             failed = state == GateState.Failed;
             displayedFailure = failed ? GameGuard.FailureKey : null;
-            progress = GameGuard.Snapshot(problem);
-            PollDependencies();
             var activeWorkshop = !failed && !ready && progress.Workshop;
             bool phaseChanged = workshop != activeWorkshop;
             if (phaseChanged || (failed && error == null) || ready)
@@ -437,6 +487,12 @@ namespace CommunityPatch
             string captionForSave = ResumeCaption();
             resumeText.text = captionForSave ?? "";
             resume.gameObject.SetActive(captionForSave != null);
+            var batch = Suggestions>0 ? dependencies.EnableCandidates(enableAll.Batch) : null;
+            if (batch != null && batch.Length>0 && (batch != enableAll.Batch || enableAll.Locale != words))
+                enableAllText.text = string.Format(words.Dependencies.EnableAll,batch.Length);
+            enableAll.Batch = batch;
+            enableAll.Locale = words;
+            enableAll.gameObject.SetActive(batch != null && batch.Length>0);
             Layout(slow || failed);
             title.text = Suggestions>0 ? words.Dependencies.Heading.ToUpperInvariant() :
                 finished ? words.Ready.ToUpperInvariant() : words.Title;
@@ -467,7 +523,8 @@ namespace CommunityPatch
             float free = (view.rect.width-l-r)/scale;
             float width = Mathf.Clamp(free-60,370,628);
             if (free < 430) scale *= Mathf.Max(.4f,(free-22)/width);
-            float height = Top+visible*RowHeight+14 + (failed ? 95 : finished ? 55 : showNote ? 45 : 0);
+            bool bulk = enableAll.gameObject.activeSelf;
+            float height = Top+visible*RowHeight+14 + (failed ? 95 : finished ? (bulk ? 103 : 55) : showNote ? 45 : 0);
             window.sizeDelta = new Vector2(width,height)*scale;
             window.anchoredPosition = new Vector2((l-r)*.5f,0);
             layout.sizeDelta = new Vector2(width,height);
@@ -483,7 +540,16 @@ namespace CommunityPatch
             float available = width-42-2*gap;
             float closeWidth = resume.gameObject.activeSelf ? available*.19f : 105;
             float listWidth = resume.gameObject.activeSelf ? available*.41f : Mathf.Min(238,width-159);
-            Place((RectTransform)proceed.transform,0,y,21,38,finished ? closeWidth : 235);
+            float pairWidth = Mathf.Min(235,(width-42-gap)*.5f);
+            Place((RectTransform)proceed.transform,0,y,21,38,finished ? closeWidth : bulk ? pairWidth : 235);
+            if (bulk)
+            {
+                // In the failed report, sit immediately left of Continue anyway.
+                // Keep all three existing controls on a successful report.
+                Place((RectTransform)enableAll.transform,0,finished ? y-48 : y,
+                    finished ? 21 : 21+gap+pairWidth,38,finished ? Mathf.Min(284,width-42) : pairWidth);
+                MatchCorners(enableAll,primarySkin);
+            }
             Fixed((RectTransform)switchList.transform,21,y,listWidth,38);
             Place((RectTransform)resume.transform,21+listWidth+gap,y,21+closeWidth+gap,38);
             MatchCorners(proceed,secondarySkin);
@@ -550,9 +616,22 @@ namespace CommunityPatch
                 : (row.Error ? words.Error + " · " : "") + string.Format(t.RequiredBy,row.Parents);
             line.detail.color = bad ? Red : Soft;
             line.disabled.text = "";
-            float w = Mathf.Clamp(layout.sizeDelta.x*.27f,112,154);
-            Place(line.name.rectTransform,38,1,w+15,19);
-            Place(line.detail.rectTransform,38,19,w+15,16);
+            bool showLink = choice == DependencyAction.Subscribe && row.Id != 0;
+            bool compact = layout.sizeDelta.x < 510;
+            float w = showLink ? (compact ? 104 : 168) : Mathf.Clamp(layout.sizeDelta.x*.27f,112,164);
+            float linkWidth = compact ? 66 : 134;
+            float inset = w+15 + (showLink ? linkWidth+6 : 0);
+            Place(line.name.rectTransform,38,1,inset,19);
+            Place(line.detail.rectTransform,38,19,inset,16);
+            line.link.gameObject.SetActive(showLink);
+            line.link.Row = showLink ? row : null;
+            if (showLink)
+            {
+                line.link.Choice = choice;
+                line.linkCaption.text = compact ? "Steam" : t.ViewOnSteam;
+                Place((RectTransform)line.link.transform,0,4,w+12,29,linkWidth);
+                MatchCorners(line.link,secondarySkin);
+            }
             Place(line.state.rectTransform,0,0,9,RowHeight-1,w);
             Place((RectTransform)line.action.transform,0,4,6,29,w);
             bool clickable = choice == DependencyAction.Subscribe || choice == DependencyAction.Enable ||
@@ -561,7 +640,8 @@ namespace CommunityPatch
             line.action.Choice = choice;
             line.action.gameObject.SetActive(clickable);
             line.state.color = color;
-            line.state.text = clickable ? "" : choice == DependencyAction.Downloading ? t.Downloading :
+            line.state.text = clickable ? "" : choice == DependencyAction.Downloading ?
+                t.Downloading + (row.Percent >= 0 ? " " + words.Percent(row.Percent) : "") :
                 done ? t.Restart : bad ? t.Unavailable : words.Checking;
             if (!clickable) return;
             line.caption.text = choice == DependencyAction.Subscribe ? t.Subscribe :
@@ -593,6 +673,8 @@ namespace CommunityPatch
                 }
                 line.action.gameObject.SetActive(false);
                 line.action.Row = null;
+                line.link.gameObject.SetActive(false);
+                line.link.Row = null;
                 Place(line.state.rectTransform,0,0,13,RowHeight-1,110);
                 var item = Rows[index-Suggestions];
                 bool current = item.State == ModState.Working;
@@ -638,18 +720,24 @@ namespace CommunityPatch
     {
         internal DependencyAdvisor.Row Row;
         internal DependencyAction Choice;
+        internal DependencyAdvisor.Row[] Batch;
+        internal WindowText Locale;
+        DependencyAdvisor.Row[] pressedBatch;
         DependencyAdvisor.Row pressed;
         DependencyAction action;
         public override void OnPointerDown(PointerEventData e)
         {
             pressed = Row;
+            pressedBatch = Batch;
             action = Choice;
             base.OnPointerDown(e);
         }
         public override void OnPointerClick(PointerEventData e)
         {
-            if (pressed != null && pressed == Row && action == Choice) base.OnPointerClick(e);
+            if ((pressed != null && pressed == Row && action == Choice) ||
+                (pressedBatch != null && pressedBatch == Batch)) base.OnPointerClick(e);
             pressed = null;
+            pressedBatch = null;
         }
     }
 

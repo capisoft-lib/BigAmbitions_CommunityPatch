@@ -1,40 +1,55 @@
-[b]The main menu can appear while your mods are still loading.[/b] Community Patch keeps [b]Continue[/b], [b]Load Game[/b] and [b]Start New Game[/b] locked until your startup mods are ready. You can still open the Mods menu while you wait.
+[b]Community Patch 1.0.0[/b] helps you avoid opening a save before your mods are ready. If the main menu appears while Big Ambitions is still loading mods, [b]Continue[/b], [b]Load Game[/b] and [b]Start New Game[/b] wait for the results. You can still open the Mods menu.
 
-[h2]Watch the installation and a full startup[/h2]
+[h2]Watch the first launch and a full startup[/h2]
 {{DEMO_VIDEO_URL}}
 
-[h2]First launch[/h2]
+[hr][/hr]
+[h2]☕ Enjoying Community Patch?[/h2]
+I develop and maintain my Big Ambitions mods in my free time. Your support helps me fix bugs, keep the mods working after game updates and build new features for everyone.
+
+[b][url=https://buymeacoffee.com/capitaine]☕ Buy me a coffee[/url][/b]
+Every coffee helps. All my free mods stay free. ❤️
+[hr][/hr]
+
+[h2]One-time setup[/h2]
 [olist]
-[*]Subscribe, enable Community Patch in the Mods menu, then close that menu and wait for the setup prompt.
-[*]Select [b]Install and enable[/b]. This adds Doorstop 4.6.0 and the Community Patch plugin to your game folder so the patch can start early. Choose [b]Later[/b] to leave the game folder unchanged. You can run setup again from the mod options.
-[*]Select [b]Quit game[/b], then start Big Ambitions again from Steam. [b]Protection starts after this restart.[/b]
+[*]Subscribe to Community Patch, enable it in the Mods menu and close the menu. Wait for the installation prompt.
+[*]Select [b]Install and enable[/b] to add Doorstop 4.6.0 and the Community Patch bridge to the game folder. This lets the patch start before the regular mods. [b]Later[/b] leaves the folder unchanged. You can return to setup in the mod options.
+[*]Choose [b]Quit game[/b] and start Big Ambitions again through Steam. [b]Protection starts after this restart.[/b] If you already have the patch running, let Steam update it and restart the game.
 [/olist]
 
 [h2]Why are there two progress bars?[/h2]
 [list]
-[*][b]Checking Steam Workshop[/b] tracks all your subscriptions. A mod marked [b]Disabled[/b] stays disabled even when its check is complete.
+[*][b]Checking Steam Workshop[/b] checks every subscription. A disabled mod can be marked [b]Checked[/b] and still be disabled.
 [*][b]Activating mods[/b] counts the enabled Workshop and local mods needed at startup. Mods that only run in the city load later.
 [/list]
-Once loading succeeds, the green [b]Continue[/b] button shows your character’s name if you have a recent save. Select it to resume your game with the usual compatibility checks. You can also switch between [b]View subscriptions[/b] and [b]View loaded mods[/b], or select [b]Close[/b] to return to the menu. The loading window supports all 22 game languages. Setup is available in English and French.
+Each bar has its own count and percentage. The report stays open when loading ends. Switch between [b]View subscriptions[/b] and [b]View loaded mods[/b], or select [b]Close[/b] to return to the menu. If a recent save is available, the green [b]Continue[/b] button shows your character’s name and uses the game’s usual compatibility checks.
 
 [h2]Missing a required mod?[/h2]
-Community Patch checks required items declared on Steam by enabled Workshop mods from any author. Hover over an item to see its Steam ID and the mods that require it. Choose [b]Subscribe[/b] if needed, then [b]Enable[/b] once the files are installed. Select [b]Download[/b] if the download has not started. Restart the game through Steam and check the report before loading your save. Each action requires your click. Local-only mods and undeclared requirements are outside this check.
+Community Patch follows the requirements that enabled Workshop mods declare on Steam, including dependencies of dependencies, whatever the author. A shared library appears once. Hover over it to see its Steam ID and which mods need it. Undeclared requirements may be missing from the report.
 
-[h2]If a mod fails[/h2]
-Review the failed mods before you load a save. Once loading finishes, you can choose [b]Continue anyway[/b]. Playing without a required mod can damage your save. Back it up first.
+[list]
+[*][b]Installed but disabled[/b] — Choose [b]Enable all dependencies[/b] to enable the installed requirements shown in the report. The number in brackets counts unique items. The Workshop check starts again and the game retries the affected mods while keeping working mods active. To enable just one, choose [b]Enable[/b] on its row and restart when prompted.
+[*][b]Not subscribed[/b] — Open [b]View on Steam[/b] to review the mod without subscribing. Choose [b]Subscribe & enable[/b] if you want to install it.
+[*][b]Subscribed but missing files[/b] — Choose [b]Download & enable[/b]. Stay in the report to see download progress when Steam provides it.
+[/list]
+You choose each subscription or download individually. Once the files arrive, the patch enables the item you requested here and retries the affected mods. Subscribing separately on Steam does not request automatic activation.
+
+[h2]If a mod still fails[/h2]
+Check pending Steam downloads and restart through Steam if prompted. Review the failed items before opening a save. Once loading finishes, [b]Continue anyway[/b] lets you proceed at your own risk. [b]Playing without a required mod can damage your save. Back it up first.[/b]
 
 [h2]Compatibility and removal[/h2]
-Unofficial mod for Windows x64, tested on Big Ambitions build 3682. Setup checks for conflicting loaders. If you already use another loader, skip installation.
+Unofficial Windows x64 mod tested on Big Ambitions build 3682. The report supports all 22 game languages. Setup is in English and French. The bridge verifies the Community Patch signature. Other mods are outside that check. Skip installation if you already use another loader.
 
-To turn protection off, disable it in the mod options and restart. [b]Unsubscribing leaves the Doorstop files in your game folder.[/b] An installed local copy can still supply the patch.
+To turn protection off, disable it in the mod options and restart. The signed Workshop copy takes priority over a local copy. [b]Unsubscribing leaves Doorstop in the game folder[/b] and an enabled local copy can still supply the patch.
 
-For full removal, disable protection, quit the game and remove the mod. Only remove the following files if this installation added them and no other mod uses them.
+For full removal, turn protection off, quit the game, unsubscribe and remove any local copy of Community Patch. Only delete these files from the game folder if this installation added them and no other mod uses them.
 [code]CommunityPatch.Bridge.dll
 .doorstop_version
 doorstop_config.ini
 winhttp.dll[/code]
 
-[h2]Source and support[/h2]
-[url=https://github.com/capisoft-lib/BigAmbitions_CommunityPatch/tree/feature/local-doorstop-setup]Community Patch source code on GitHub[/url] · [url=https://github.com/NeighTools/UnityDoorstop/releases/tag/v4.6.0]UnityDoorstop 4.6.0[/url]
+[h2]Source code[/h2]
+[url=https://github.com/capisoft-lib/BigAmbitions_CommunityPatch/tree/feature/local-doorstop-setup]Community Patch on GitHub[/url] · [url=https://github.com/NeighTools/UnityDoorstop/releases/tag/v4.6.0]UnityDoorstop 4.6.0[/url]
 
-If this mod makes your game nights easier, you can [url=https://buymeacoffee.com/capitaine]buy me a coffee[/url]. Thank you!
+[url=https://buymeacoffee.com/capitaine]Buy me a coffee[/url]

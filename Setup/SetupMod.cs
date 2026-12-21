@@ -8,7 +8,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 [assembly: RegisterModClass(typeof(CommunityPatch.SetupMod))]
-[assembly: System.Reflection.AssemblyVersion("0.1.6.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
 
 namespace CommunityPatch
 {

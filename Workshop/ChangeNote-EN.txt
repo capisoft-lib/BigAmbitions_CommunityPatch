@@ -1,1 +1,6 @@
-0.1.6 checks dependencies declared by enabled Workshop mods from any author. The report groups shared requirements, shows which mods need them and lets you subscribe, download or enable each item individually. Restart after enabling a mod. The new controls are available in all 22 game languages.
+Community Patch 1.0.0
+
+• Enable all installed dependencies in one click and watch the Workshop check restart.
+• Open a missing mod’s Steam page, or choose Subscribe & enable or Download & enable directly from the report.
+• Follow the download and let Community Patch activate the dependency and retry the affected mods without reloading mods that already work.
+• Review the final results before opening a save. Restart through Steam if prompted.

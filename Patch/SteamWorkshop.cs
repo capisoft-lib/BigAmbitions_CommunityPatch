@@ -64,6 +64,37 @@ namespace CommunityPatch
             return ModManifest.Contains(id) ? DependencyAction.None : DependencyAction.Enable;
         }
 
+        public int DownloadPercent(ulong id)
+        {
+            var item = new Item(id);
+            // Facepunch returns 1 for queued items, and 0 if Steam has no size yet.
+            if (!item.IsDownloading) return -1;
+            float amount = item.DownloadAmount;
+            if (amount <= 0 && item.DownloadBytesTotal <= 0) return -1;
+            return Math.Min(100,(int)(amount*100));
+        }
+
+        internal static string ItemUrl(ulong id) => id == 0 ? null :
+            "https://steamcommunity.com/sharedfiles/filedetails/?id=" + id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        internal static void OpenItem(ulong id)
+        {
+            string url = ItemUrl(id);
+            if (url == null) return;
+            try
+            {
+                if (SteamClient.IsValid && SteamUtils.IsOverlayEnabled)
+                {
+                    SteamFriends.OpenWebOverlay(url);
+                    UnityEngine.Debug.Log("[CommunityPatch] Workshop overlay requested for " + url);
+                    return;
+                }
+            }
+            catch (Exception ex) { UnityEngine.Debug.LogWarning("[CommunityPatch] Steam overlay unavailable: " + ex.Message); }
+            UnityEngine.Application.OpenURL(url);
+            UnityEngine.Debug.Log("[CommunityPatch] Workshop browser requested for " + url);
+        }
+
         public Task<bool> Subscribe(ulong id) => new Item(id).Subscribe();
         public bool Download(ulong id) => new Item(id).Download();
 

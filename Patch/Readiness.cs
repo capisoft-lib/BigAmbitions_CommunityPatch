@@ -36,6 +36,12 @@ namespace CommunityPatch
             return Progress;
         }
 
+        internal bool IsActive(ModActivationScope scope,DiscoveredModEntry entry)
+        {
+            return active.TryGetValue(scope,out var entries) && entries.Exists(a =>
+                a.ModId == entry.ModId && a.Instance != null && a.Instance.GetType() == entry.EntryType);
+        }
+
         internal Readiness()
         {
             session = Field(typeof(HGModLoader), "PlaySessionId", true);

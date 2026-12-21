@@ -60,7 +60,19 @@ internal static class Tests
             list.Focus==1 && list.Rows[1].State==ModState.Working,"Steam checks count only completed operations");
         checking.SetResult(true);
         Check(gate.Snapshot(null).Percent==66 && list.Rows[2].State==ModState.Pending,"pending Steam item remains queued");
+        enabled.Add(55UL);
+        gate.Progress.Begin(reload:true);
+        var initial = gate.Snapshot(null);
+        Check(initial.Workshop && initial.Checked==0 && initial.Rows.Count==3 &&
+            initial.Rows.All(row=>row.State==ModState.Pending) && !initial.Rows[1].Disabled,
+            "click resets the Workshop bar and updates membership before any network callback");
+        gate.Progress.Discover(discovery.Task);
+        gate.Progress.Subscriptions(Task.FromResult(new List<Item>{new Item(33UL),new Item(55UL),new Item(77UL)}));
+        gate.Progress.Check(33,Task.CompletedTask);
+        gate.Progress.Check(55,Task.CompletedTask);
+        Check(gate.Snapshot(null).Percent==66,"incremental scan reports actual progress instead of the previous result");
         discovery.SetResult(true);
+        gate.Progress.EndReload();
         Check(gate.Inspect(null)==GateState.Waiting,"no loader");
         Check(gate.Inspect(loader)==GateState.Waiting,"before Steam");
         expected[ModActivationScope.City] = new List<DiscoveredModEntry> { new DiscoveredModEntry { ModId="city" } };
@@ -294,6 +306,7 @@ internal static class Tests
         internal TaskCompletionSource<bool> Pending = new TaskCompletionSource<bool>();
         internal Task<WorkshopMod[]> Response;
         internal bool WriteFails;
+        internal ulong FailingId;
         public bool SelectionChanged { get; set; }
         public ulong[] EnabledIds() { SelectionChanged = false; return Roots; }
         public Task<WorkshopMod[]> QueryMods(ulong[] ids)
@@ -303,11 +316,13 @@ internal static class Tests
             return Response ?? Task.FromResult(ids.Where(Mods.ContainsKey).Select(id=>Mods[id]).ToArray());
         }
         public DependencyAction Inspect(ulong id) => States.TryGetValue(id,out var action) ? action : DependencyAction.None;
+        internal int Percent = -1;
+        public int DownloadPercent(ulong id) => Percent;
         public Task<bool> Subscribe(ulong id) { Subscribed.Add(id); return Pending.Task; }
         public bool Download(ulong id) { Downloads.Add(id); return true; }
         public bool Enable(ulong id)
         {
-            if (WriteFails) throw new IOException("test");
+            if (WriteFails || id==FailingId) throw new IOException("test");
             Enabled.Add(id);
             States[id] = DependencyAction.None;
             return true;
@@ -349,13 +364,20 @@ internal static class Tests
         fake.States[3] = DependencyAction.Downloading;
         advisor.Poll(1,1);
         Check(shared.Action==DependencyAction.Downloading && fake.Enabled.Count==0,"wait for Steam installation");
+        Check(shared.Percent==-1,"no invented percentage while waiting for a download size");
+        fake.Percent = 42;
+        Check(advisor.Poll(1,1.25f) && shared.Percent==42 && !advisor.Poll(1,1.5f),
+            "refresh the same row only when Steam's download progress changes");
         fake.States[3] = DependencyAction.Enable;
         advisor.Poll(1,2);
-        Check(shared.Action==DependencyAction.Enable && fake.Enabled.Count==0,"download finished, activation still requires consent");
-        advisor.Choose(shared,DependencyAction.Enable,2);
+        Check(shared.Percent==-1,"clear progress when the download finishes");
+        var installed = advisor.EnableDownloaded(2);
+        Check(installed != null && installed.Added.SequenceEqual(new ulong[]{3}) &&
+            installed.Dependents.Contains(1UL) && installed.Dependents.Contains(2UL) &&
+            advisor.EnableDownloaded(2)==null,"one subscription enables only its installed item and requests one reload");
         advisor.Poll(1,3);
         Check(fake.Enabled.SequenceEqual(new ulong[]{3}) && shared.Action==DependencyAction.Restart,
-            "activation requests a restart instead of pretending the library loaded");
+            "activation retains a restart fallback until loading is verified");
         fake.States[4] = DependencyAction.Download;
         advisor.Choose(library,DependencyAction.Enable,3);
         Check(library.Action==DependencyAction.Download && fake.Enabled.Count==1 && fake.Downloads.Count==0,
@@ -367,9 +389,10 @@ internal static class Tests
         fake.States[4] = DependencyAction.Enable;
         advisor.Poll(1,6);
         fake.WriteFails = true;
-        advisor.Choose(library,DependencyAction.Enable,6);
-        Check(library.Error && library.Action==DependencyAction.Enable && fake.Enabled.Count==1,"failed write stays actionable");
+        Check(advisor.EnableDownloaded(6)==null && library.Error && library.Action==DependencyAction.Enable &&
+            fake.Enabled.Count==1,"failed automatic write stays actionable");
         fake.WriteFails = false;
+        Check(advisor.EnableDownloaded(7)==null,"do not repeat a failed activation automatically");
         advisor.Choose(library,DependencyAction.Enable,7);
         Check(!library.Error && library.Action==DependencyAction.Restart,"successful retry after a failed write");
         fake.Roots = new ulong[]{6};
@@ -412,8 +435,155 @@ internal static class Tests
         Scan(4,57);
         Check(fake.Subscribed.Count==clicks,"disabling a parent invalidates a pending click");
         Check(rows.Count==0 && fake.Queried.Count==116,"no Steam query for an empty selection");
+        Check(SteamWorkshop.ItemUrl(0)==null && SteamWorkshop.ItemUrl(3802209962UL)==
+            "https://steamcommunity.com/sharedfiles/filedetails/?id=3802209962" &&
+            SteamWorkshop.ItemUrl(18446744073709551614UL).EndsWith("?id=18446744073709551614"),
+            "Workshop links use a fixed Steam host and the complete dependency ID");
         Check(WindowText.All.Values.All(w=>w.Dependencies.Subscribe!=w.Dependencies.Enable &&
+            w.Dependencies.ViewOnSteam.Contains("Steam") &&
             string.Format(w.Dependencies.RequiredBy,"X").Contains("X")),"dependency choices translated in 22 locales");
+    }
+
+    static void TestDownloadActivation()
+    {
+        var fake = new FakeWorkshop { Roots = new ulong[]{1} };
+        fake.Mods[1] = new WorkshopMod(1,"Author",3,4,5,6);
+        for (ulong id=3;id<=6;id++) fake.Mods[id] = new WorkshopMod(id,"Library " + id);
+        fake.States[3] = fake.States[4] = fake.States[5] = DependencyAction.Subscribe;
+        fake.States[6] = DependencyAction.Download;
+        var advisor = new DependencyAdvisor(fake);
+        void Scan(int session,float time)
+        {
+            for (int i=0;i<5;i++) advisor.Poll(session,time);
+        }
+        void Request(ulong id,float time)
+        {
+            var row = advisor.Rows.Single(r=>r.Id==id);
+            advisor.Choose(row,row.Action,time);
+        }
+        Scan(1,0);
+        Request(3,0);
+        Request(6,0);
+        fake.States[4] = DependencyAction.Enable;
+        fake.States[6] = DependencyAction.Downloading;
+        Scan(2,1);
+        Check(advisor.EnableDownloaded(1)==null && fake.Enabled.Count==0,
+            "a focus refresh, pending subscription and unrelated external install do not activate any mod");
+        fake.Pending.SetResult(true);
+        fake.States[3] = fake.States[6] = DependencyAction.Enable;
+        Scan(2,2);
+        var plan = advisor.EnableDownloaded(2);
+        Check(plan != null && plan.Added.OrderBy(n=>n).SequenceEqual(new ulong[]{3,6}) &&
+            plan.Dependents.SequenceEqual(new ulong[]{1}) && advisor.EnableDownloaded(2)==null &&
+            !fake.Enabled.Contains(4UL),"group completed requests into one reload across a native refresh");
+        advisor.Loaded(plan);
+        fake.Pending = new TaskCompletionSource<bool>();
+        Request(5,3);
+        fake.Pending.SetResult(true);
+        fake.States[5] = DependencyAction.None;
+        Scan(2,4);
+        plan = advisor.EnableDownloaded(4);
+        Check(plan != null && plan.Added.SequenceEqual(new ulong[]{5}) && !fake.Enabled.Contains(5UL),
+            "a reinstalled dependency already present in the manifest is discovered without rewriting it");
+        advisor.Loaded(plan);
+        fake.States[5] = DependencyAction.Download;
+        Scan(2,5);
+        Request(5,5);
+        fake.States[5] = DependencyAction.Enable;
+        fake.SelectionChanged = true;
+        Scan(2,7);
+        Check(advisor.EnableDownloaded(7)==null && !fake.Enabled.Contains(5UL),
+            "a manual selection change cancels pending automatic activation");
+        fake.States[5] = DependencyAction.Subscribe;
+        fake.Pending = new TaskCompletionSource<bool>();
+        Scan(2,8);
+        Request(5,8);
+        fake.Pending.SetResult(false);
+        fake.States[5] = DependencyAction.Enable;
+        Scan(2,9);
+        Check(advisor.EnableDownloaded(9)==null,"a failed subscription grants no activation for a later installation");
+    }
+
+    static void TestEnableAll()
+    {
+        TestDownloadActivation();
+        var fake = new FakeWorkshop();
+        fake.Mods[1] = new WorkshopMod(1,"A",3,4,5,6,7,8,9);
+        fake.Mods[2] = new WorkshopMod(2,"B",3);
+        for (ulong id=3;id<=8;id++) fake.Mods[id] = new WorkshopMod(id,"Library "+id);
+        fake.States[3] = fake.States[4] = DependencyAction.Enable;
+        fake.States[5] = DependencyAction.Subscribe;
+        fake.States[6] = DependencyAction.Download;
+        fake.States[7] = DependencyAction.Downloading;
+        var advisor = new DependencyAdvisor(fake);
+        for (int i=0;i<4;i++) advisor.Poll(1,0);
+        var first = advisor.EnableCandidates(null);
+        Check(first.Select(r=>r.Id).SequenceEqual(new ulong[]{3,4}) && advisor.EnableCandidates(first)==first,
+            "bulk count excludes duplicates and all non-activatable items");
+        fake.States[4] = DependencyAction.Download;
+        fake.States[7] = DependencyAction.Enable;
+        advisor.Poll(1,1);
+        advisor.EnableAll(first,1);
+        Check(fake.Enabled.Count==0,"equal counts cannot authorize a different set of dependencies");
+        var second = advisor.EnableCandidates(first);
+        fake.FailingId = 3;
+        var partial = advisor.EnableAll(second,2);
+        Check(partial.Added.SequenceEqual(new ulong[]{7}) && partial.Dependents.SequenceEqual(new ulong[]{1}),
+            "reload contains only newly enabled libraries and their dependents");
+        Check(fake.Enabled.SequenceEqual(new ulong[]{7}) && second[0].Error && second[1].Action==DependencyAction.Restart,
+            "a failed write does not hide the rest of the batch");
+        fake.FailingId = 0;
+        var retry = advisor.EnableCandidates(second);
+        Check(retry.Length==1 && retry[0].Id==3,"only failed dependency left to retry");
+        advisor.EnableAll(retry,3);
+        advisor.EnableAll(retry,3);
+        Check(advisor.EnableCandidates(retry).Length==0 && fake.Enabled.SequenceEqual(new ulong[]{7,3}),
+            "bulk retry enables one item once without repeating successful writes");
+        fake.States[4] = fake.States[6] = DependencyAction.Enable;
+        advisor.Poll(1,4);
+        var third = advisor.EnableCandidates(null);
+        fake.States[4] = DependencyAction.Subscribe;
+        var reloaded = advisor.EnableAll(third,5);
+        Check(fake.Enabled.SequenceEqual(new ulong[]{7,3,6}) && fake.Downloads.Count==0 && fake.Subscribed.Count==0,
+            "bulk action rechecks every installation and cannot subscribe or download");
+        advisor.Loaded(reloaded);
+        advisor.Poll(1,5.1f);
+        Check(advisor.Rows.All(row=>row.Id!=6) && advisor.Rows.Any(row=>row.Id==3 && row.Action==DependencyAction.Restart),
+            "only a verified live reload clears its restart notice");
+        fake.States[4] = DependencyAction.Enable;
+        advisor.Poll(1,6);
+        fake.SelectionChanged = true;
+        advisor.EnableAll(advisor.EnableCandidates(null),6);
+        Check(fake.Enabled.Count==3,"bulk action respects changes in the game's Mods menu");
+        Check(WindowText.All.Values.All(w=>string.Format(w.Dependencies.EnableAll,12).Contains("12")),
+            "all 22 locales show the number of dependencies to enable");
+        var chain = new Dictionary<ulong,WorkshopMod>{
+            [1]=new WorkshopMod(1,"Mod",2,3),[2]=new WorkshopMod(2,"Library",3),
+            [3]=new WorkshopMod(3,"Base library"),[4]=new WorkshopMod(4,"Unrelated",5),
+            [6]=new WorkshopMod(6,"Transitive user",1)};
+        var order = new ReloadPlan(chain,new HashSet<ulong>{2,3});
+        Check(order.Added.SequenceEqual(new ulong[]{3,2}) && order.Dependents.SequenceEqual(new ulong[]{1,6}),
+            "live reload follows dependency order without touching unrelated mods");
+        chain[3]=new WorkshopMod(3,"Cycle",2);
+        var cyclic = new ReloadPlan(chain,new HashSet<ulong>{2,3});
+        Check(cyclic.Added.Count==2 && cyclic.Dependents.Count==2,"reload plan visits shared cycles once");
+        Check(ReloadPlan.References(typeof(Tests),new HashSet<string>{"BigAmbitions.ModsInternal"}) &&
+            !ReloadPlan.References(typeof(Tests),new HashSet<string>{"SomeOtherLibrary"}),
+            "local retries match actual assembly references");
+        Check(typeof(ModLifecycleLoader).GetMethod("LoadAddedModEntriesForScopeAsync",Hidden,null,
+            new[]{typeof(ModActivationScope),typeof(HashSet<string>)},null)?.ReturnType==typeof(Task),
+            "native add-only method for failed entries still available");
+        Check(ReloadPlan.Declares("LIB_Example (Example), version 1.0 or newer.","LIB_Example") &&
+            !ReloadPlan.Declares("LIB_ExampleTools (Example)","LIB_Example"),"required assembly is an exact name");
+        var folder = Path.Combine(Directory.GetCurrentDirectory(),"required-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var entry = new DiscoveredModEntry{ModFolder=folder,EntryType=typeof(Tests)};
+            File.WriteAllText(Path.Combine(folder,"REQUIRED_MODS.txt"),"BigAmbitions.ModsInternal (required)\nOther.dll");
+            Check(ReloadPlan.MissingRequirement(entry)==null,"loaded SDK libraries and unrelated declarations are allowed");
+        }
+        finally { Directory.Delete(folder,true); }
     }
 
     public static void Main(string[] args)
@@ -426,6 +596,7 @@ internal static class Tests
         TestInstaller(args[0],Path.Combine(args[1],"Setup"));
         TestReadiness();
         TestDependencies();
+        TestEnableAll();
         TestTargets();
         Console.WriteLine("PASS "+checks+" checks");
     }

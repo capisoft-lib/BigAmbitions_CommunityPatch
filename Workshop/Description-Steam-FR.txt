@@ -1,40 +1,55 @@
-[b]Le menu principal peut apparaître pendant que tes mods se chargent encore.[/b] Community Patch bloque [b]Continuer[/b], [b]Charger[/b] et [b]Nouvelle partie[/b] jusqu’à ce que les mods nécessaires au démarrage soient prêts. Le menu Mods reste accessible pendant l’attente.
+[b]Community Patch 1.0.0[/b] t’évite d’ouvrir une sauvegarde avant que tes mods soient prêts. Si le menu principal apparaît pendant le chargement, [b]Continuer[/b], [b]Charger[/b] et [b]Nouvelle partie[/b] restent bloqués le temps d’obtenir le bilan. Tu peux toujours ouvrir le menu Mods.
 
 [h2]L’installation et le chargement complet en vidéo[/h2]
 {{DEMO_VIDEO_URL}}
 
-[h2]Premier lancement[/h2]
+[hr][/hr]
+[h2]☕ Community Patch te plaît ?[/h2]
+Je crée et entretiens mes mods pour Big Ambitions sur mon temps libre. Ton soutien m’aide à corriger les bugs, à maintenir la compatibilité après les mises à jour du jeu et à ajouter des fonctionnalités pour tous.
+
+[b][url=https://buymeacoffee.com/capitaine]☕ M’offrir un café[/url][/b]
+Chaque café compte. Mes mods gratuits resteront gratuits. ❤️
+[hr][/hr]
+
+[h2]Première installation[/h2]
 [olist]
-[*]Abonne-toi, active Community Patch dans le menu Mods, puis ferme ce menu et attends la demande d’installation.
-[*]Choisis [b]Installer et activer[/b]. Cette étape ajoute Doorstop 4.6.0 et le module de Community Patch au dossier du jeu pour que le correctif puisse démarrer assez tôt. Le bouton [b]Plus tard[/b] laisse le dossier du jeu intact. Tu pourras reprendre l’installation dans les options du mod.
-[*]Choisis [b]Quitter le jeu[/b], puis relance Big Ambitions depuis Steam. [b]La protection prend effet après cette relance.[/b]
+[*]Abonne-toi à Community Patch, active-le dans le menu Mods, puis ferme ce menu et attends la fenêtre d’installation.
+[*]Choisis [b]Installer et activer[/b] pour ajouter Doorstop 4.6.0 et le module de démarrage de Community Patch au dossier du jeu. Le correctif pourra ainsi démarrer avant les autres mods. [b]Plus tard[/b] laisse le dossier intact. Tu pourras reprendre l’installation dans les options du mod.
+[*]Choisis [b]Quitter le jeu[/b], puis relance Big Ambitions depuis Steam. [b]La protection prend effet après cette relance.[/b] Si elle est déjà active, laisse Steam mettre le mod à jour et relance le jeu.
 [/olist]
 
 [h2]Pourquoi deux barres de progression ?[/h2]
 [list]
-[*][b]Vérification du Workshop[/b] suit tous tes abonnements. Un mod marqué [b]Désactivé[/b] le reste après la vérification.
-[*][b]Activation des mods[/b] compte les mods actifs du Workshop et des dossiers locaux nécessaires au démarrage. Les mods propres à la ville se chargent plus tard.
+[*][b]Vérification du Workshop[/b] passe en revue tous tes abonnements. Un mod peut être marqué [b]Vérifié[/b] et rester [b]Désactivé[/b].
+[*][b]Activation des mods[/b] compte les mods actifs du Workshop et des dossiers locaux nécessaires au démarrage. Ceux qui interviennent uniquement en ville se chargent plus tard.
 [/list]
-Une fois le chargement réussi, le bouton vert [b]Continuer[/b] affiche le nom de ton personnage si tu as une sauvegarde disponible. Clique dessus pour reprendre ta partie avec les vérifications de compatibilité habituelles. Tu peux aussi alterner entre [b]Voir les abonnements[/b] et [b]Voir les mods chargés[/b], ou choisir [b]Fermer[/b] pour revenir au menu. La fenêtre de chargement prend en charge les 22 langues du jeu. L’installation est disponible en français et en anglais.
+Chaque barre a son propre compteur et son pourcentage. Le bilan reste ouvert à la fin. Tu peux alterner entre [b]Voir les abonnements[/b] et [b]Voir les mods chargés[/b] ou choisir [b]Fermer[/b] pour revenir au menu. Si tu as une sauvegarde récente, le bouton vert [b]Continuer[/b] affiche le nom de ton personnage et conserve les vérifications de compatibilité du jeu.
 
-[h2]Si une dépendance manque[/h2]
-Community Patch vérifie les dépendances déclarées sur Steam par tous les mods du Workshop activés. Survole une ligne pour voir son identifiant Steam et les mods qui en ont besoin. Choisis [b]S’abonner[/b] si nécessaire, puis [b]Activer[/b] une fois le mod installé. Si Steam attend le téléchargement, choisis [b]Télécharger[/b]. Relance le jeu depuis Steam et vérifie le bilan avant de charger ta partie. Aucune action automatique. Les dépendances non déclarées et les mods exclusivement locaux échappent à cette vérification.
+[h2]Que faire si une dépendance manque ?[/h2]
+Community Patch vérifie les dépendances déclarées sur Steam par les mods du Workshop activés, tous auteurs confondus. Il vérifie aussi leurs propres dépendances. Une bibliothèque partagée apparaît une seule fois. Survole sa ligne pour voir son identifiant Steam et les mods qui en ont besoin. Les dépendances non déclarées peuvent échapper à la vérification.
 
-[h2]Si un mod échoue[/h2]
-Consulte la liste des erreurs avant de charger une partie. Une fois le chargement terminé, tu peux choisir [b]Continuer malgré tout[/b]. Jouer sans un mod requis peut endommager ta sauvegarde. Fais-en d’abord une copie.
+[list]
+[*][b]Déjà installée mais désactivée[/b] — Choisis [b]Activer les dépendances[/b] pour activer celles qui sont déjà installées. Le nombre entre parenthèses compte chaque dépendance une seule fois. La vérification du Workshop reprend et le jeu retente le chargement des mods concernés sans interrompre ceux qui fonctionnent. Pour une seule dépendance, clique sur [b]Activer[/b] sur sa ligne et relance le jeu si le bilan le demande.
+[*][b]Abonnement manquant[/b] — [b]Voir sur Steam[/b] ouvre la fiche sans t’abonner. Si tu souhaites installer le mod, choisis [b]S’abonner et activer[/b].
+[*][b]Abonnement actif mais fichiers absents[/b] — Choisis [b]Télécharger et activer[/b]. Laisse le bilan ouvert pour suivre la progression lorsque Steam la communique.
+[/list]
+Tu choisis chaque abonnement ou téléchargement individuellement. Dès que les fichiers sont prêts, le correctif active la dépendance demandée depuis le bilan et retente le chargement des mods concernés. Un abonnement pris directement sur Steam ne déclenche pas cette activation automatique.
+
+[h2]Si un mod échoue encore[/h2]
+Vérifie les téléchargements Steam en attente et relance le jeu depuis Steam si le bilan le demande. Consulte la liste des erreurs avant de charger une partie. Une fois le chargement terminé, tu peux choisir [b]Continuer malgré tout[/b]. [b]Jouer sans un mod requis peut endommager ta sauvegarde. Fais-en d’abord une copie.[/b]
 
 [h2]Compatibilité et désinstallation[/h2]
-Mod non officiel pour Windows x64, testé sur le build 3682 de Big Ambitions. L’installation vérifie les conflits avec d’autres chargeurs. Si tu en utilises déjà un, évite cette installation.
+Mod non officiel pour Windows x64, testé sur le build 3682 de Big Ambitions. Le bilan prend en charge les 22 langues du jeu. L’installation est disponible en français et en anglais. Le module de démarrage vérifie la signature de Community Patch. Cette vérification ne couvre pas les autres mods. Si tu utilises déjà un autre chargeur, évite cette installation.
 
-Pour désactiver la protection, coupe-la dans les options du mod et relance le jeu. [b]Le désabonnement laisse les fichiers de Doorstop dans le dossier du jeu.[/b] Une copie locale du mod peut encore charger le correctif.
+Pour couper la protection, désactive-la dans les options du mod et relance le jeu. La copie signée du Workshop est prioritaire sur la copie locale. [b]Le désabonnement laisse Doorstop dans le dossier du jeu[/b] et une copie locale activée peut encore charger le correctif.
 
-Pour tout retirer, désactive la protection, quitte le jeu et retire le mod. Supprime uniquement les fichiers suivants si cette installation les a ajoutés et qu’aucun autre mod ne les utilise.
+Pour tout retirer, désactive la protection, quitte le jeu, désabonne-toi et retire toute copie locale de Community Patch. Supprime uniquement les fichiers suivants du dossier du jeu si cette installation les a ajoutés et qu’aucun autre mod ne les utilise.
 [code]CommunityPatch.Bridge.dll
 .doorstop_version
 doorstop_config.ini
 winhttp.dll[/code]
 
-[h2]Code et soutien[/h2]
-[url=https://github.com/capisoft-lib/BigAmbitions_CommunityPatch/tree/feature/local-doorstop-setup]Code de Community Patch sur GitHub[/url] · [url=https://github.com/NeighTools/UnityDoorstop/releases/tag/v4.6.0]UnityDoorstop 4.6.0[/url]
+[h2]Code source[/h2]
+[url=https://github.com/capisoft-lib/BigAmbitions_CommunityPatch/tree/feature/local-doorstop-setup]Community Patch sur GitHub[/url] · [url=https://github.com/NeighTools/UnityDoorstop/releases/tag/v4.6.0]UnityDoorstop 4.6.0[/url]
 
-Si ce mod te rend service, tu peux [url=https://buymeacoffee.com/capitaine]m’offrir un café[/url]. Merci !
+[url=https://buymeacoffee.com/capitaine]M’offrir un café[/url]

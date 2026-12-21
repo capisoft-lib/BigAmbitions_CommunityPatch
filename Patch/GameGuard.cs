@@ -12,7 +12,7 @@ using UnityEngine.SceneManagement;
 using BAModAPI;
 using Steamworks.Ugc;
 
-[assembly: AssemblyVersion("0.1.6.0")]
+[assembly: AssemblyVersion("1.0.0.0")]
 
 namespace CommunityPatch
 {
@@ -81,7 +81,7 @@ namespace CommunityPatch
                 var progress = ProgressTargets();
                 harmony.Patch(progress[0],postfix: Hook(nameof(Subscriptions)));
                 harmony.Patch(progress[1],postfix: Hook(nameof(Check)));
-                harmony.Patch(progress[2],postfix: Hook(nameof(Load)));
+                harmony.Patch(progress[2],prefix: Hook(nameof(WaitForRequirements)),postfix: Hook(nameof(Load)));
                 SceneManager.sceneLoaded += OnScene;
                 if (initialScene == "MainMenu") AttachMenu();
             }
@@ -96,11 +96,64 @@ namespace CommunityPatch
 
         static void Observe(Task __result) => state.Track(__result);
         static HarmonyMethod Hook(string name) => new HarmonyMethod(Target(typeof(GameGuard),name));
-        static void Begin() => state.Progress.Begin();
+        internal static bool Reloading { get; private set; }
+        static void Begin()
+        {
+            // A button click has already reset the report before the first await.
+            if (!Reloading) state.Progress.Begin();
+        }
+        internal static void Reload(DependencyAdvisor advisor,ReloadPlan plan)
+        {
+            if (Reloading) return;
+            Reloading = true;
+            state.Progress.Begin(reload:true);
+            Observe(ReloadAsync(advisor,plan));
+        }
+        static async Task ReloadAsync(DependencyAdvisor advisor,ReloadPlan plan)
+        {
+            try
+            {
+                // Register one guard job across discovery, activation and retries,
+                // including the frames between native asynchronous operations.
+                await Task.Yield();
+                await Task.Yield();
+                if (await plan.ApplyAsync(state)) advisor.Loaded(plan);
+                else Debug.LogWarning("[CommunityPatch] Some dependencies still require a restart.");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[CommunityPatch] Reload failed. Restart required. " + ex.GetBaseException().Message);
+            }
+            finally
+            {
+                state.Progress.EndReload();
+                Reloading = false;
+            }
+        }
         static void Discover(Task __result) { Observe(__result); state.Progress.Discover(__result); }
         static void Subscriptions(Task<List<Item>> __result) => state.Progress.Subscriptions(__result);
         static void Check(ulong itemId,Task __result) => state.Progress.Check(itemId,__result);
         static float nextRepaint;
+        static bool WaitForRequirements(ModActivationScope scope,DiscoveredModEntry discoveredEntry,ref Task __result)
+        {
+            if (Application.isEditor || discoveredEntry == null || !Readiness.Required.Contains(scope)) return true;
+            try
+            {
+                string missing = ReloadPlan.MissingRequirement(discoveredEntry);
+                if (missing == null) return true;
+                // Leave this entry inactive. The readiness check will report it,
+                // and the native loader can make its first attempt after activation.
+                Debug.Log("[CommunityPatch] Waiting for " + missing + " before initializing " +
+                    LoadProgress.Clean(discoveredEntry.ModId));
+                __result = Task.CompletedTask;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[CommunityPatch] Could not inspect declared requirements: " + ex.GetType().Name);
+                return true;
+            }
+        }
         static void Load(ModActivationScope scope,DiscoveredModEntry discoveredEntry,ref Task __result)
         {
             state.Progress.Load(scope,discoveredEntry,__result);

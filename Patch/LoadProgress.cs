@@ -17,6 +17,7 @@ namespace CommunityPatch
         internal sealed class Row
         {
             internal string Name;
+            internal ulong WorkshopId;
             internal ModState State;
             internal bool Disabled;
         }
@@ -34,21 +35,39 @@ namespace CommunityPatch
         internal bool Workshop { get; private set; }
         internal int Completed { get; private set; }
         internal int Focus { get; private set; }
+        internal string Activating;
+        bool refreshing;
         internal int Percent => Rows.Count == 0 ? 0 : 100 * Completed / Rows.Count;
 
-        internal void Begin()
+        internal void Begin(bool reload = false)
         {
             Generation++;
+            refreshing = reload;
+            Activating = null;
             subscriptions = null;
             discovery = null;
             checks.Clear();
             loading.Clear();
-            WorkshopRows.Clear();
+            if (reload)
+            {
+                foreach (var row in WorkshopRows)
+                {
+                    row.State = ModState.Pending;
+                    row.Disabled = !ModManifest.Contains(row.WorkshopId);
+                }
+            }
+            else WorkshopRows.Clear();
             Checked = 0;
             Workshop = true;
         }
 
         internal void Discover(Task task) => discovery = task;
+        internal void EndReload()
+        {
+            Activating = null;
+            if (refreshing && discovery == null) Workshop = false;
+            refreshing = false;
+        }
         internal void Subscriptions(Task<List<Item>> task) { if (Workshop) subscriptions = task; }
         internal void Check(ulong id, Task task) { if (Workshop && task != null) checks[id] = task; }
         internal void Load(ModActivationScope scope, DiscoveredModEntry entry, Task task)
@@ -89,12 +108,14 @@ namespace CommunityPatch
                     foreach (var item in subscriptions.Result)
                     {
                         var row = Get(item.Id.ToString(),item.Title,ModState.Pending);
+                        row.WorkshopId = item.Id.Value;
                         row.Disabled = !ModManifest.Contains(item.Id);
                         if (checks.TryGetValue(item.Id,out var check))
                             row.State = !check.IsCompleted ? ModState.Working :
                                 check.Status == TaskStatus.RanToCompletion ? ModState.Done : ModState.Failed;
                     }
                 }
+                else if (refreshing) Rows.AddRange(WorkshopRows);
                 WorkshopRows.Clear();
                 WorkshopRows.AddRange(Rows);
                 Checked = 0;
@@ -129,6 +150,8 @@ namespace CommunityPatch
                     Get(error.Key,null,ModState.Failed).State = ModState.Failed;
                 foreach (var error in ModLifecycleLoader.FailedModMessages)
                     Get(error.Key,null,ModState.Failed).State = ModState.Failed;
+                if (Activating != null && byId.TryGetValue(Activating,out var current) && current.State!=ModState.Done)
+                    current.State = ModState.Working;
                 if (problem != null)
                 {
                     if (byId.TryGetValue(problem,out var bad)) bad.State = ModState.Failed;

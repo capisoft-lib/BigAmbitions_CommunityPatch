@@ -399,14 +399,31 @@ public static class CommunityPatchProbe
         Offer(91,"LIB BA Unified UI","LIB BA Electric Car, Wear a Helmet","Enable");
         DrawReport();
         var resolve = panel.Find("Content/Mods/Row0/Resolve").GetComponent<Button>();
-        Check(Text("Mods/Row0/Resolve/Action")=="Subscribe" && Text("Mods/Row1/Resolve/Action")=="Enable" &&
+        var link = panel.Find("Content/Mods/Row0/WorkshopLink").GetComponent<Button>();
+        bool LinkFits()
+        {
+            var a = (RectTransform)link.transform;
+            var b = (RectTransform)resolve.transform;
+            var name = (RectTransform)panel.Find("Content/Mods/Row0/Name");
+            return link.gameObject.activeInHierarchy && a.TransformPoint(a.rect.max).x < b.TransformPoint(b.rect.min).x &&
+                name.TransformPoint(name.rect.max).x < a.TransformPoint(a.rect.min).x &&
+                !link.GetComponentInChildren<TMP_Text>().isTextTruncated;
+        }
+        var enableAll = panel.Find("Content/EnableAll").GetComponent<Button>();
+        Check(enableAll.gameObject.activeInHierarchy && Text("EnableAll/Action")=="Enable all dependencies (1)" &&
+            enableAll.image.sprite==skin && enableAll.image.type==Image.Type.Sliced,
+            "ready report counts only installed, disabled dependencies using the native button");
+        Check(Text("Mods/Row0/Resolve/Action")=="Subscribe & enable" && Text("Mods/Row1/Resolve/Action")=="Enable" &&
             Text("Mods/Row1/RequiredBy").Contains("Wear a Helmet") && resolve.image.sprite==skin &&
             resolve.image.type==Image.Type.Sliced,"item-specific Workshop actions and parent mods use native buttons");
         Check(Text("Activation/Count")=="20 / 20" && Text("Workshop/Count")=="20 / 20" &&
             Text("Mods/Row2/Name")==records[0],"dependency rows do not inflate either progress bar");
         Capture("dependencies-en");
+        Check(LinkFits() && Text("Mods/Row0/WorkshopLink/Action")=="View on Steam" &&
+            !panel.Find("Content/Mods/Row1/WorkshopLink").gameObject.activeSelf && link.image.sprite==skin,
+            "a missing subscription alone offers the native Steam link beside Subscribe");
         switcher.onClick.Invoke();
-        Check(!resolve.gameObject.activeSelf && Text("Mods/Row0/Name")==records[0] &&
+        Check(!link.gameObject.activeSelf && !resolve.gameObject.activeSelf && !enableAll.gameObject.activeSelf && Text("Mods/Row0/Name")==records[0] &&
             !panel.Find("Content/Mods/Row0/RequiredBy").gameObject.activeSelf,"honest subscription review with no recycled actions");
         switcher.onClick.Invoke();
         Check(resolve.gameObject.activeInHierarchy,"returning to report restores dependency actions");
@@ -417,6 +434,9 @@ public static class CommunityPatchProbe
         Canvas.ForceUpdateCanvases();
         refresh.Invoke(presenter,null);
         Capture("dependencies-narrow");
+        Check(LinkFits() && Text("Mods/Row0/WorkshopLink/Action")=="Steam","compact link fits beside Subscribe");
+        Check(!enableAll.GetComponentInChildren<TMP_Text>().isTextTruncated &&
+            enableAll.transform.position.y>resume.transform.position.y,"bulk button fits above narrow ready controls");
         Check(!resolve.GetComponentInChildren<TMP_Text>().isTextTruncated,"dependency action fits narrow layout");
         var hover = panel.Find("Content/Mods/Row0").GetComponent<UnityEngine.EventSystems.IPointerEnterHandler>();
         hover.OnPointerEnter(null);
@@ -487,19 +507,49 @@ public static class CommunityPatchProbe
         Check(!resume.gameObject.activeSelf && resumes==1,"errors never offer a save shortcut");
         next.interactable = false;
         Capture("failed");
+        Check(!enableAll.gameObject.activeSelf,"no bulk action for unrelated failures");
         Offer(90,"LIB BA Electric Car","[EV-Car] MG MG4 XPower, [EV-Car] Tesla Model 3","Subscribe");
         Offer(91,"LIB BA Unified UI","LIB BA Electric Car","Enable");
         refresh.Invoke(presenter,null);
         Capture("dependencies-fr");
-        Check(Text("Mods/Row0/Resolve/Action")=="S’abonner" && Text("Mods/Row1/Resolve/Action")=="Activer" &&
+        Check(LinkFits() && Text("Mods/Row0/WorkshopLink/Action")=="Voir sur Steam","localized French Workshop link fits");
+        Check(Text("Mods/Row0/Resolve/Action")=="S’abonner et activer" && Text("Mods/Row1/Resolve/Action")=="Activer" &&
             Text("Mods/Row1/RequiredBy")=="Requis par LIB BA Electric Car" && Text("Mods/Row2/Name")=="Broken Mod" &&
             !load.IsInteractable(),"French fixes shown before failed mods without bypassing the guard");
+        Offer(92,"LIB BA Player Location","Speedometer","Enable");
+        refresh.Invoke(presenter,null);
+        Capture("enable-all-fr");
+        bool ButtonsFit()
+        {
+            var a = (RectTransform)enableAll.transform;
+            var b = (RectTransform)proceed.transform;
+            return a.TransformPoint(a.rect.max).x < b.TransformPoint(b.rect.min).x &&
+                Mathf.Approximately(a.position.y,b.position.y) &&
+                !enableAll.GetComponentInChildren<TMP_Text>().isTextTruncated &&
+                !proceed.GetComponentInChildren<TMP_Text>().isTextTruncated;
+        }
+        Check(enableAll.gameObject.activeInHierarchy && Text("EnableAll/Action")=="Activer les dépendances (2)" &&
+            ButtonsFit(),"bulk button for two dependencies fits left of Continue anyway");
+        var fullSize = view.sizeDelta;
+        view.sizeDelta = new Vector2(380,720);
+        Canvas.ForceUpdateCanvases();
+        refresh.Invoke(presenter,null);
+        Canvas.ForceUpdateCanvases();
+        Check(ButtonsFit(),"two failure actions fit a narrow report");
+        view.sizeDelta = fullSize;
+        Canvas.ForceUpdateCanvases();
         offers.Clear();
         Offer(90,"LIB BA Electric Car","Tesla Model 3","Downloading");
         Offer(91,"LIB BA Unified UI","LIB BA Electric Car","Restart");
         refresh.Invoke(presenter,null);
-        Check(!resolve.gameObject.activeSelf && Text("Mods/Row0/State")=="Téléchargement…" &&
+        Check(!resolve.gameObject.activeSelf && !enableAll.gameObject.activeSelf && Text("Mods/Row0/State")=="Téléchargement…" &&
             Text("Mods/Row1/State")=="Relancer le jeu","no action while downloading or after enabling");
+        offerType.GetField("Percent",Instance).SetValue(offers[0],42);
+        refresh.Invoke(presenter,null);
+        Capture("download-fr");
+        Check(!link.gameObject.activeSelf && Text("Mods/Row0/State")=="Téléchargement… 42 %" &&
+            !panel.Find("Content/Mods/Row0/State").GetComponent<TMP_Text>().isTextTruncated,
+            "an active download replaces the link with the localized Steam percentage");
         offers.Clear();
         refresh.Invoke(presenter,null);
         Check(proceed.gameObject.activeInHierarchy && Text("ContinueAnyway/Action")=="Continuer malgré tout","localized choice after failure");

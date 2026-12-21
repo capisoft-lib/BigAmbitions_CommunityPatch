@@ -27,6 +27,7 @@ namespace CommunityPatch
         ulong[] EnabledIds();
         Task<WorkshopMod[]> QueryMods(ulong[] ids);
         DependencyAction Inspect(ulong id);
+        int DownloadPercent(ulong id);
         Task<bool> Subscribe(ulong id);
         bool Download(ulong id);
         bool Enable(ulong id);
@@ -41,6 +42,7 @@ namespace CommunityPatch
             internal readonly ulong Id;
             internal readonly string Title, Parents;
             internal DependencyAction Action;
+            internal int Percent = -1;
             internal bool Error;
             internal Task<bool> Subscription;
             internal float Deadline;
@@ -58,6 +60,9 @@ namespace CommunityPatch
         const float Timeout = 20;
         readonly IDependencySource source;
         readonly Dictionary<ulong,WorkshopMod> known = new Dictionary<ulong,WorkshopMod>();
+        // Only a combined action in this menu can request activation. A Steam
+        // page visit, external subscription or unrelated download never does.
+        readonly Dictionary<ulong,Row> requested = new Dictionary<ulong,Row>();
         readonly HashSet<ulong> seen = new HashSet<ulong>(), changedHere = new HashSet<ulong>();
         readonly Queue<ulong> queue = new Queue<ulong>();
         readonly List<Row> required = new List<Row>();
@@ -96,6 +101,7 @@ namespace CommunityPatch
 
         void Failed()
         {
+            requested.Clear();
             query = null;
             queue.Clear();
             required.Clear();
@@ -143,9 +149,19 @@ namespace CommunityPatch
             foreach (var pair in parents)
             {
                 bool found = known.TryGetValue(pair.Key,out var mod);
-                required.Add(new Row(pair.Key,found ? mod.Title : pair.Key.ToString(),
-                    string.Join(", ",pair.Value),found ? DependencyAction.None : DependencyAction.Unavailable));
+                var row = new Row(pair.Key,found ? mod.Title : pair.Key.ToString(),
+                    string.Join(", ",pair.Value),found ? DependencyAction.None : DependencyAction.Unavailable);
+                // A native refresh on focus can replace every row mid-download.
+                if (found && requested.TryGetValue(row.Id,out var prior))
+                {
+                    row.Subscription = prior.Subscription;
+                    row.Deadline = prior.Deadline;
+                    requested[row.Id] = row;
+                }
+                required.Add(row);
             }
+            foreach (var id in requested.Keys.Where(id=>!parents.ContainsKey(id) || !known.ContainsKey(id)).ToArray())
+                requested.Remove(id);
             if (incomplete || known.Count != seen.Count)
                 required.Add(new Row(0,"","",DependencyAction.Retry));
             UpdateRows(now);
@@ -160,7 +176,11 @@ namespace CommunityPatch
                 if (rescan || now >= nextSelectionCheck)
                 {
                     nextSelectionCheck = now + 1;
-                    rescan |= source.SelectionChanged;
+                    if (source.SelectionChanged)
+                    {
+                        requested.Clear();
+                        rescan = true;
+                    }
                 }
                 if (rescan)
                 {
@@ -184,6 +204,7 @@ namespace CommunityPatch
                 row.Subscription = null;
                 if (job.Status != TaskStatus.RanToCompletion || !job.Result)
                 {
+                    requested.Remove(row.Id);
                     row.Error = true;
                     row.Deadline = 0;
                 }
@@ -196,6 +217,8 @@ namespace CommunityPatch
             var action = source.Inspect(row.Id);
             if (now < row.Deadline && (action == DependencyAction.Subscribe || action == DependencyAction.Download))
                 return DependencyAction.Downloading;
+            if (action == DependencyAction.Subscribe || action == DependencyAction.Download)
+                requested.Remove(row.Id);
             if (action == DependencyAction.None && changedHere.Contains(row.Id)) return DependencyAction.Restart;
             return action;
         }
@@ -210,6 +233,15 @@ namespace CommunityPatch
                 var previous = row.Action;
                 bool error = row.Error;
                 row.Action = Current(row,now);
+                int percent = -1;
+                if (row.Subscription != null) nextCheck = now + .15f;
+                if (row.Action == DependencyAction.Downloading)
+                {
+                    nextCheck = now + .15f;
+                    percent = source.DownloadPercent(row.Id);
+                }
+                changed |= row.Percent != percent;
+                row.Percent = percent;
                 if (previous != row.Action && error) row.Error = false;
                 if (row.Action != DependencyAction.None) Rows.Add(row);
                 changed |= previous != row.Action || error != row.Error;
@@ -217,8 +249,76 @@ namespace CommunityPatch
             return changed;
         }
 
-        // The displayed choice is a consent for this item and this action only.
-        // A download finishing between draw and click cannot turn it into Enable.
+        // Keep the same snapshot between redraws. A newly finished download or
+        // another discovery must invalidate a press, even if the count is equal.
+        internal Row[] EnableCandidates(Row[] previous)
+        {
+            int count = 0;
+            foreach (var row in Rows)
+            {
+                if (row.Action != DependencyAction.Enable) continue;
+                if (previous == null || count >= previous.Length || previous[count] != row)
+                    return Rows.Where(r => r.Action == DependencyAction.Enable).ToArray();
+                count++;
+            }
+            if (count == 0) return Array.Empty<Row>();
+            return count == previous.Length ? previous : previous.Take(count).ToArray();
+        }
+
+        internal ReloadPlan EnableAll(Row[] displayed,float now)
+        {
+            if (displayed == null || displayed.Length == 0 || EnableCandidates(displayed) != displayed) return null;
+            // Choose rechecks the native selection and the installation immediately
+            // before each write. Leave unsuccessful items available for retry.
+            var added = new HashSet<ulong>();
+            foreach (var row in displayed)
+            {
+                if (row.Action != DependencyAction.Enable) continue;
+                Choose(row,DependencyAction.Enable,now);
+                if (row.Action == DependencyAction.Restart) added.Add(row.Id);
+            }
+            return added.Count == 0 ? null : new ReloadPlan(known,added);
+        }
+
+        // Run only from a settled main menu. Recheck Steam immediately before
+        // changing the manifest and consume each request once, even on failure.
+        internal ReloadPlan EnableDownloaded(float now)
+        {
+            if (requested.Count == 0 || query != null || generation < 0) return null;
+            HashSet<ulong> added = null;
+            foreach (var row in Rows)
+            {
+                if ((row.Action != DependencyAction.Enable && row.Action != DependencyAction.Restart) ||
+                    !requested.Remove(row.Id)) continue;
+                try
+                {
+                    if (source.SelectionChanged) { requested.Clear(); generation = -1; break; }
+                    var action = source.Inspect(row.Id);
+                    if (action == DependencyAction.Enable)
+                    {
+                        if (!source.Enable(row.Id)) { row.Error = true; continue; }
+                    }
+                    else if (action != DependencyAction.None) { nextCheck = now; continue; }
+                    // A previously unsubscribed ID can still be in the game's
+                    // manifest. It needs discovery but no second manifest write.
+                    changedHere.Add(row.Id);
+                    row.Action = DependencyAction.Restart;
+                    if (added == null) added = new HashSet<ulong>();
+                    added.Add(row.Id);
+                }
+                catch (Exception) { row.Error = true; }
+            }
+            return added == null ? null : new ReloadPlan(known,added);
+        }
+
+        internal void Loaded(ReloadPlan plan)
+        {
+            changedHere.ExceptWith(plan.Added);
+            nextCheck = 0;
+        }
+
+        // Rechecking the displayed choice prevents a stale button from silently
+        // changing its purpose between drawing and clicking.
         internal void Choose(Row row,DependencyAction displayed,float now)
         {
             if (row == null || !Rows.Contains(row) || row.Action != displayed) return;
@@ -233,6 +333,7 @@ namespace CommunityPatch
                 if (displayed == DependencyAction.Subscribe)
                 {
                     row.Subscription = source.Subscribe(row.Id);
+                    requested[row.Id] = row;
                     row.Deadline = now + Timeout;
                     row.Action = DependencyAction.Checking;
                 }
@@ -241,6 +342,7 @@ namespace CommunityPatch
                     if (!source.Download(row.Id)) row.Error = true;
                     else
                     {
+                        requested[row.Id] = row;
                         changedHere.Add(row.Id);
                         row.Deadline = now + 5;
                         row.Action = DependencyAction.Downloading;
