@@ -1,6 +1,5 @@
-Community Patch 1.0.0
+Community Patch 1.0.1
 
-• Enable all installed dependencies in one click and watch the Workshop check restart.
-• Open a missing mod’s Steam page, or choose Subscribe & enable or Download & enable directly from the report.
-• Follow the download and let Community Patch activate the dependency and retry the affected mods without reloading mods that already work.
-• Review the final results before opening a save. Restart through Steam if prompted.
+• Click Enable on one or more installed dependencies, then choose Reload mods at the bottom of the report. The game retries the affected mods together.
+• Enable all dependencies also includes your earlier selections. Working mods stay active.
+• The new button and Enabled status are available in all 22 game languages. Restart only if the report asks you to.

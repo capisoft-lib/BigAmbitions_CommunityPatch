@@ -1,4 +1,4 @@
-[b]Community Patch 1.0.0[/b] t’évite d’ouvrir une sauvegarde avant que tes mods soient prêts. Si le menu principal apparaît pendant le chargement, [b]Continuer[/b], [b]Charger[/b] et [b]Nouvelle partie[/b] restent bloqués le temps d’obtenir le bilan. Tu peux toujours ouvrir le menu Mods.
+[b]Community Patch 1.0.1[/b] t’évite d’ouvrir une sauvegarde avant que tes mods soient prêts. Le menu principal apparaît pendant le chargement des mods. [b]Continuer[/b], [b]Charger[/b] et [b]Nouvelle partie[/b] restent bloqués le temps d’obtenir le bilan. Tu peux toujours ouvrir le menu Mods.
 
 [h2]L’installation et le chargement complet en vidéo[/h2]
 {{DEMO_VIDEO_URL}}
@@ -29,7 +29,8 @@ Chaque barre a son propre compteur et son pourcentage. Le bilan reste ouvert à 
 Community Patch vérifie les dépendances déclarées sur Steam par les mods du Workshop activés, tous auteurs confondus. Il vérifie aussi leurs propres dépendances. Une bibliothèque partagée apparaît une seule fois. Survole sa ligne pour voir son identifiant Steam et les mods qui en ont besoin. Les dépendances non déclarées peuvent échapper à la vérification.
 
 [list]
-[*][b]Déjà installée mais désactivée[/b] — Choisis [b]Activer les dépendances[/b] pour activer celles qui sont déjà installées. Le nombre entre parenthèses compte chaque dépendance une seule fois. La vérification du Workshop reprend et le jeu retente le chargement des mods concernés sans interrompre ceux qui fonctionnent. Pour une seule dépendance, clique sur [b]Activer[/b] sur sa ligne et relance le jeu si le bilan le demande.
+[*][b]Déjà installée mais désactivée[/b] — Clique sur [b]Activer[/b] à côté de chaque dépendance de ton choix. Dès la première activation, [b]Recharger les mods[/b] apparaît en bas du bilan. Clique dessus pour charger ta sélection et réessayer les mods concernés en une seule fois.
+[*][b]Activer les dépendances[/b] active toutes les dépendances restantes déjà installées et lance immédiatement le rechargement, y compris pour celles que tu viens d’activer séparément. Les mods qui fonctionnent restent actifs.
 [*][b]Abonnement manquant[/b] — [b]Voir sur Steam[/b] ouvre la fiche sans t’abonner. Si tu souhaites installer le mod, choisis [b]S’abonner et activer[/b].
 [*][b]Abonnement actif mais fichiers absents[/b] — Choisis [b]Télécharger et activer[/b]. Laisse le bilan ouvert pour suivre la progression lorsque Steam la communique.
 [/list]

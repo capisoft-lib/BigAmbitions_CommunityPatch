@@ -12,7 +12,7 @@ using UnityEngine.SceneManagement;
 using BAModAPI;
 using Steamworks.Ugc;
 
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 
 namespace CommunityPatch
 {

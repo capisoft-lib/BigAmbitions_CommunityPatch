@@ -1,20 +1,22 @@
 # Big Ambitions Community Patch
 
-[Guide en français](#guide-en-français) · [Buy me a coffee](https://buymeacoffee.com/capitaine) · [Earlier v0.1.0 preview](https://github.com/capisoft-lib/BigAmbitions_CommunityPatch/releases/tag/v0.1.0)
+[Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3859884170) · [Guide en français](#guide-en-français) · [Buy me a coffee](https://buymeacoffee.com/capitaine) · [Earlier v0.1.0 preview](https://github.com/capisoft-lib/BigAmbitions_CommunityPatch/releases/tag/v0.1.0)
 
 This unofficial Windows x64 mod keeps **Continue**, **Load Game** and **New Game** unavailable until Big Ambitions has finished loading the enabled startup mods. The Mods menu stays accessible. Loading a city has its own later mod phase.
 
 The published **v0.1.0** preview targets build **3682**, Unity 2022.3.62f2 Mono. It passed 39 standalone checks and 31 checks in an isolated Unity Editor project with the game assemblies. In that preview, errors keep the launch controls locked. Use a test profile.
 
-## Installing Community Patch 1.0.0
+## Installing Community Patch 1.0.1
 
-The signed **1.0.0** patch includes a loading window in all 22 game languages. The first progress bar tracks checks of all Workshop subscriptions, including disabled items. The second counts unique mods required at startup from the Workshop and local folders. A check mark in the first list means the check finished. An item marked **Disabled** stays disabled until you choose to enable it.
+The signed **1.0.1** patch includes a loading window in all 22 game languages. The first progress bar tracks checks of all Workshop subscriptions, including disabled items. The second counts unique mods required at startup from the Workshop and local folders. A check mark in the first list means the check finished. An item marked **Disabled** stays disabled until you choose to enable it.
 
 The report checks the required items declared on Steam by enabled Workshop mods from any author, including requirements of other requirements. Shared items appear once. Hover over an item for its Steam ID and the mods that require it.
 
 For a missing subscription, choose **View on Steam** (**Steam** on narrow screens) to review the Workshop page. It opens in the Steam overlay or your browser if the overlay is disabled. Choose **Subscribe & enable** to get the mod, or **Download & enable** if you already subscribe but the files are missing. Stay in the report while Steam downloads the files. Progress appears when Steam reports it. Community Patch enables the item once installed and retries the affected mods automatically. Opening the page or subscribing outside these actions does not request automatic activation.
 
-**Enable all dependencies** activates the installed, disabled requirements in the report. The number in parentheses counts each one once. The Workshop check starts again immediately. The game loads the libraries and retries affected startup mods while keeping working mods active. If the report still asks for a restart, close the game and start it again through Steam. Subscriptions and downloads still require individual clicks.
+Choose **Enable** on individual rows to select installed dependencies. **Reload mods** appears at the bottom after the first successful activation. When you finish selecting, click it to load those dependencies and retry affected mods together. The button never subscribes to or downloads other items.
+
+**Enable all dependencies** includes your earlier choices and activates the installed, disabled requirements in the report. The number in parentheses counts each one once. The Workshop check starts again immediately. The game loads the libraries and retries affected startup mods while keeping working mods active. If the report still asks for a restart, close the game and start it again through Steam. Subscriptions and downloads still require individual clicks.
 
 When loading succeeds and the game can resume a save, the report shows a green **Continue** button with your character's name. It uses the game's own Continue action and compatibility checks. Switch between **View subscriptions** and **View loaded mods** to compare the lists, or select **Close** to dismiss the report. If loading finishes with errors, review the failed mods before choosing **Continue anyway**. Playing without required mods may damage your save. A timeout never bypasses the check.
 
@@ -63,7 +65,7 @@ The development build accepts `-DoorstopArchive` or `DOORSTOP_ARCHIVE` for offli
 
 ## Guide en français
 
-Correctif signé et installateur CommunityPatchSetup 1.0.0 pour Windows x64, Unity 2022.3.62f2 et Mono. La préversion publique 0.1.0 ne propose pas l’installation intégrée.
+Correctif signé et installateur CommunityPatchSetup 1.0.1 pour Windows x64, Unity 2022.3.62f2 et Mono. La préversion publique 0.1.0 ne propose pas l’installation intégrée.
 
 Pendant le chargement, seuls **Continuer**, **Charger** et **Nouvelle partie** sont bloqués. Un clic refusé ne se rejoue jamais tout seul. Le jeu garde ses règles sur la disponibilité des sauvegardes, les copies et les avertissements.
 
@@ -74,7 +76,9 @@ Une fois le chargement réussi, le bouton vert **Continuer** reprend le nom du p
 
 Le bilan regroupe les dépendances déclarées sur Steam par les mods du Workshop activés, tous auteurs confondus. Il vérifie aussi les dépendances des bibliothèques. Survole une ligne pour voir son identifiant Steam et les mods qui en ont besoin. Choisis **Voir sur Steam** pour consulter la fiche, **S’abonner et activer** si l’abonnement manque ou **Télécharger et activer** si les fichiers manquent encore. Garde le bilan ouvert. Une fois les fichiers reçus, le correctif active la dépendance demandée depuis le bilan et retente automatiquement le chargement des mods concernés. Vérifie le résultat avant de charger une partie.
 
-**Activer les dépendances** active en un clic les dépendances installées et désactivées du bilan. Le nombre entre parenthèses compte chaque dépendance une seule fois. La vérification du Workshop reprend immédiatement. Le jeu charge les bibliothèques et retente les mods concernés sans interrompre ceux qui fonctionnent déjà. Si le bilan demande encore une relance, ferme le jeu et redémarre-le depuis Steam. Les abonnements et téléchargements restent individuels.
+Choisis **Activer** sur les lignes des dépendances installées que tu souhaites utiliser. **Recharger les mods** apparaît en bas du bilan dès la première activation réussie. Clique dessus pour charger ta sélection et retenter le chargement des mods concernés en une seule fois. Cette action ne déclenche aucun abonnement ni téléchargement.
+
+**Activer les dépendances** prend en compte ta sélection et active en un clic les dépendances installées et désactivées du bilan. Le nombre entre parenthèses compte chaque dépendance une seule fois. La vérification du Workshop reprend immédiatement. Le jeu charge les bibliothèques et retente les mods concernés sans interrompre ceux qui fonctionnent déjà. Si le bilan demande encore une relance, ferme le jeu et redémarre-le depuis Steam. Les abonnements et téléchargements restent individuels.
 
 ## Composants
 

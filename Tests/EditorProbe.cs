@@ -410,6 +410,8 @@ public static class CommunityPatchProbe
                 !link.GetComponentInChildren<TMP_Text>().isTextTruncated;
         }
         var enableAll = panel.Find("Content/EnableAll").GetComponent<Button>();
+        var reload = panel.Find("Content/ReloadMods").GetComponent<Button>();
+        Check(!reload.gameObject.activeSelf,"no reload before individual activation");
         Check(enableAll.gameObject.activeInHierarchy && Text("EnableAll/Action")=="Enable all dependencies (1)" &&
             enableAll.image.sprite==skin && enableAll.image.type==Image.Type.Sliced,
             "ready report counts only installed, disabled dependencies using the native button");
@@ -438,6 +440,24 @@ public static class CommunityPatchProbe
         Check(!enableAll.GetComponentInChildren<TMP_Text>().isTextTruncated &&
             enableAll.transform.position.y>resume.transform.position.y,"bulk button fits above narrow ready controls");
         Check(!resolve.GetComponentInChildren<TMP_Text>().isTextTruncated,"dependency action fits narrow layout");
+        Offer(92,"LIB BA Player Location","Speedometer","PendingReload");
+        DrawReport();
+        Capture("reload-narrow-en");
+        bool Fits(Button button) => button.gameObject.activeInHierarchy &&
+            !button.GetComponentInChildren<TMP_Text>().isTextTruncated;
+        bool Before(Button a,Button b)
+        {
+            var x = (RectTransform)a.transform;
+            var y = (RectTransform)b.transform;
+            return x.TransformPoint(x.rect.max).x < y.TransformPoint(y.rect.min).x;
+        }
+        Check(Fits(reload) && Fits(enableAll) && Text("ReloadMods/Action")=="Reload mods" &&
+            Text("Mods/Row2/State")=="Enabled" && reload.image.sprite==skin && Before(enableAll,reload) &&
+            reload.transform.position.y>resume.transform.position.y,"reload and bulk fit above ready controls");
+        switcher.onClick.Invoke();
+        Check(!reload.gameObject.activeSelf,"subscription view hides manual reload");
+        switcher.onClick.Invoke();
+        Check(reload.gameObject.activeInHierarchy,"manual reload restored on return to the report");
         var hover = panel.Find("Content/Mods/Row0").GetComponent<UnityEngine.EventSystems.IPointerEnterHandler>();
         hover.OnPointerEnter(null);
         Capture("dependencies-hover");
@@ -536,13 +556,33 @@ public static class CommunityPatchProbe
         refresh.Invoke(presenter,null);
         Canvas.ForceUpdateCanvases();
         Check(ButtonsFit(),"two failure actions fit a narrow report");
+        offers.Clear();
+        Offer(90,"LIB BA Electric Car","Tesla Model 3","PendingReload");
+        Offer(91,"LIB BA Unified UI","Speedometer","Enable");
+        refresh.Invoke(presenter,null);
+        Canvas.ForceUpdateCanvases();
+        Check(Fits(reload) && Fits(enableAll) && Fits(proceed) && Before(reload,proceed) &&
+            enableAll.transform.position.y>reload.transform.position.y,
+            "narrow failure stacks bulk above manual reload and continue");
         view.sizeDelta = fullSize;
         Canvas.ForceUpdateCanvases();
+        refresh.Invoke(presenter,null);
+        Capture("reload-mixed-fr");
+        Check(Fits(reload) && Fits(enableAll) && Fits(proceed) && Before(enableAll,reload) && Before(reload,proceed) &&
+            Text("Mods/Row0/State")=="Activée" && Text("ReloadMods/Action")=="Recharger les mods" &&
+            reload.image.color==next.targetGraphic.color && enableAll.image.color==load.targetGraphic.color,
+            "mixed selection has three distinct localized actions");
+        offers.RemoveAt(1);
+        refresh.Invoke(presenter,null);
+        Capture("reload-fr");
+        Check(Fits(reload) && !enableAll.gameObject.activeSelf && Before(reload,proceed) && !load.IsInteractable(),
+            "one pending activation substitutes reload without unlocking the save");
         offers.Clear();
         Offer(90,"LIB BA Electric Car","Tesla Model 3","Downloading");
         Offer(91,"LIB BA Unified UI","LIB BA Electric Car","Restart");
         refresh.Invoke(presenter,null);
-        Check(!resolve.gameObject.activeSelf && !enableAll.gameObject.activeSelf && Text("Mods/Row0/State")=="Téléchargement…" &&
+        Check(!resolve.gameObject.activeSelf && !enableAll.gameObject.activeSelf && !reload.gameObject.activeSelf &&
+            Text("Mods/Row0/State")=="Téléchargement…" &&
             Text("Mods/Row1/State")=="Relancer le jeu","no action while downloading or after enabling");
         offerType.GetField("Percent",Instance).SetValue(offers[0],42);
         refresh.Invoke(presenter,null);

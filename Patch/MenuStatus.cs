@@ -32,8 +32,8 @@ namespace CommunityPatch
         string error;
         WindowText words;
         Button proceed, switchList, resume, nativeContinue;
-        DependencyButton enableAll;
-        TextMeshProUGUI enableAllText;
+        DependencyButton enableAll, reloadMods;
+        TextMeshProUGUI enableAllText, reloadText;
         TMP_Text nativeCaption;
         TextMeshProUGUI resumeText;
         Image primarySkin, secondarySkin;
@@ -173,6 +173,8 @@ namespace CommunityPatch
             resume.onClick.AddListener(Resume);
             enableAll = (DependencyButton)ActionButton("EnableAll",primarySkin,RGB(0x78b74c),out enableAllText,layout);
             enableAll.onClick.AddListener(() => Resolve(enableAll));
+            reloadMods = (DependencyButton)ActionButton("ReloadMods",primarySkin,RGB(0x78b74c),out reloadText,layout);
+            reloadMods.onClick.AddListener(() => Resolve(reloadMods));
             tooltip = Box(layout,"DependencyDetails",RGB(0x1d2b37)).rectTransform;
             tooltipText = Label(tooltip,"Details",14,Color.white,TextAlignmentOptions.MidlineLeft);
 #pragma warning disable CS0618
@@ -185,14 +187,7 @@ namespace CommunityPatch
         Button ActionButton(string name,Image skin,Color fallback,out TextMeshProUGUI caption,Transform parent=null)
         {
             var surface = Box(parent ? parent : layout,name,fallback,true);
-            // Use the live menu's sliced artwork without cloning its event handlers or tooltip.
-            if (skin && skin.sprite)
-            {
-                surface.sprite = skin.sprite;
-                surface.type = skin.type;
-                surface.material = skin.material;
-                surface.color = skin.color;
-            }
+            ApplySkin(surface,skin,fallback);
             Button button = parent ? surface.gameObject.AddComponent<DependencyButton>() : surface.gameObject.AddComponent<Button>();
             button.targetGraphic = surface;
             button.navigation = new Navigation {mode=Navigation.Mode.None};
@@ -202,6 +197,16 @@ namespace CommunityPatch
 #pragma warning restore CS0618
             Place(caption.rectTransform,7,0,7,38);
             return button;
+        }
+
+        // Use the live menu's sliced artwork without cloning its event handlers or tooltip.
+        static void ApplySkin(Image surface,Image skin,Color fallback)
+        {
+            bool native = skin && skin.sprite;
+            surface.sprite = native ? skin.sprite : null;
+            surface.type = native ? skin.type : Image.Type.Simple;
+            surface.material = native ? skin.material : null;
+            surface.color = native ? skin.color : fallback;
         }
 
         static void MatchCorners(Button button,Image skin)
@@ -390,14 +395,16 @@ namespace CommunityPatch
 
         void Resolve(DependencyButton button)
         {
-            if (!button.isActiveAndEnabled || Suggestions == 0) return;
+            if (!button.isActiveAndEnabled || Suggestions == 0 || GameGuard.Reloading) return;
             var state = GameGuard.Inspect(out _);
             if ((finished && state == GateState.Ready) || (failed && state == GateState.Failed &&
                 displayedFailure == GameGuard.FailureKey))
             {
-                if (button == enableAll)
+                if (button == enableAll || button == reloadMods)
                 {
-                    var plan = dependencies.EnableAll(button.Batch,Time.unscaledTime);
+                    var plan = button == reloadMods
+                        ? dependencies.ReloadEnabled(button.Batch,Time.unscaledTime)
+                        : dependencies.EnableAll(button.Batch,Time.unscaledTime);
                     if (plan != null) Reload(plan);
                 }
                 else dependencies.Choose(button.Row,button.Choice,Time.unscaledTime);
@@ -493,6 +500,10 @@ namespace CommunityPatch
             enableAll.Batch = batch;
             enableAll.Locale = words;
             enableAll.gameObject.SetActive(batch != null && batch.Length>0);
+            var pendingReload = Suggestions>0 ? dependencies.ReloadCandidates(reloadMods.Batch) : null;
+            reloadMods.Batch = pendingReload;
+            reloadText.text = words.Dependencies.Reload;
+            reloadMods.gameObject.SetActive(pendingReload != null && pendingReload.Length>0);
             Layout(slow || failed);
             title.text = Suggestions>0 ? words.Dependencies.Heading.ToUpperInvariant() :
                 finished ? words.Ready.ToUpperInvariant() : words.Title;
@@ -524,7 +535,10 @@ namespace CommunityPatch
             float width = Mathf.Clamp(free-60,370,628);
             if (free < 430) scale *= Mathf.Max(.4f,(free-22)/width);
             bool bulk = enableAll.gameObject.activeSelf;
-            float height = Top+visible*RowHeight+14 + (failed ? 95 : finished ? (bulk ? 103 : 55) : showNote ? 45 : 0);
+            bool reload = reloadMods.gameObject.activeSelf;
+            bool stack = failed && bulk && reload && width < 540;
+            float height = Top+visible*RowHeight+14 + (failed ? (stack ? 143 : 95) :
+                finished ? (bulk || reload ? 103 : 55) : showNote ? 45 : 0);
             window.sizeDelta = new Vector2(width,height)*scale;
             window.anchoredPosition = new Vector2((l-r)*.5f,0);
             layout.sizeDelta = new Vector2(width,height);
@@ -534,21 +548,34 @@ namespace CommunityPatch
             Place(title.rectTransform,17,0,102,36);
             Place(step.rectTransform,0,0,17,36,95);
             Place(viewport,17,Top,17,visible*RowHeight);
-            Place(note.rectTransform,21,height-(failed ? 107 : 55),21,43);
+            Place(note.rectTransform,21,height-(failed ? (stack ? 155 : 107) : 55),21,43);
             float y = height-56;
-            float gap = Mathf.Lerp(8,16,Mathf.InverseLerp(370,628,width));
+            bool triple = failed && bulk && reload && !stack;
+            float gap = triple ? 9 : Mathf.Lerp(8,16,Mathf.InverseLerp(370,628,width));
             float available = width-42-2*gap;
             float closeWidth = resume.gameObject.activeSelf ? available*.19f : 105;
             float listWidth = resume.gameObject.activeSelf ? available*.41f : Mathf.Min(238,width-159);
             float pairWidth = Mathf.Min(235,(width-42-gap)*.5f);
-            Place((RectTransform)proceed.transform,0,y,21,38,finished ? closeWidth : bulk ? pairWidth : 235);
+            float proceedWidth = finished ? closeWidth : triple ? available*.31f : bulk || reload ? pairWidth : 235;
+            Place((RectTransform)proceed.transform,0,y,21,38,proceedWidth);
+            float reloadWidth = triple ? available*.29f : pairWidth;
+            float reloadRight = finished ? 21 : 21+gap+proceedWidth;
+            if (reload)
+            {
+                Place((RectTransform)reloadMods.transform,0,finished ? y-48 : y,reloadRight,38,reloadWidth);
+                MatchCorners(reloadMods,primarySkin);
+            }
             if (bulk)
             {
-                // In the failed report, sit immediately left of Continue anyway.
-                // Keep all three existing controls on a successful report.
-                Place((RectTransform)enableAll.transform,0,finished ? y-48 : y,
-                    finished ? 21 : 21+gap+pairWidth,38,finished ? Mathf.Min(284,width-42) : pairWidth);
-                MatchCorners(enableAll,primarySkin);
+                // Narrow failures keep Reload and Continue on the bottom row.
+                // The ready report keeps its original navigation row intact.
+                float right = reload && !stack ? reloadRight+reloadWidth+gap : finished || stack ? 21 : reloadRight;
+                float buttonWidth = triple ? available*.40f : stack ? width-42 :
+                    finished && !reload ? Mathf.Min(284,width-42) : pairWidth;
+                Place((RectTransform)enableAll.transform,0,finished || stack ? y-48 : y,right,38,buttonWidth);
+                var skin = reload ? secondarySkin : primarySkin;
+                ApplySkin(enableAll.image,skin,reload ? RGB(0x536d82) : RGB(0x78b74c));
+                MatchCorners(enableAll,skin);
             }
             Fixed((RectTransform)switchList.transform,21,y,listWidth,38);
             Place((RectTransform)resume.transform,21+listWidth+gap,y,21+closeWidth+gap,38);
@@ -602,7 +629,7 @@ namespace CommunityPatch
             var t = words.Dependencies;
             var choice = row.Action;
             bool bad = row.Error || choice == DependencyAction.Unavailable || choice == DependencyAction.Retry;
-            bool done = choice == DependencyAction.Restart;
+            bool done = choice == DependencyAction.Restart || choice == DependencyAction.PendingReload;
             bool busy = choice == DependencyAction.Checking || choice == DependencyAction.Downloading;
             var color = bad ? Red : done ? Green : Blue;
             line.background.color = bad ? RGB(0x633f43) : RGB(0x324f65);
@@ -642,7 +669,7 @@ namespace CommunityPatch
             line.state.color = color;
             line.state.text = clickable ? "" : choice == DependencyAction.Downloading ?
                 t.Downloading + (row.Percent >= 0 ? " " + words.Percent(row.Percent) : "") :
-                done ? t.Restart : bad ? t.Unavailable : words.Checking;
+                choice == DependencyAction.PendingReload ? t.Enabled : done ? t.Restart : bad ? t.Unavailable : words.Checking;
             if (!clickable) return;
             line.caption.text = choice == DependencyAction.Subscribe ? t.Subscribe :
                 choice == DependencyAction.Enable ? t.Enable : choice == DependencyAction.Download ? t.Download : t.Retry;

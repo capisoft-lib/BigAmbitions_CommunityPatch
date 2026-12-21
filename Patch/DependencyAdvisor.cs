@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 
 namespace CommunityPatch
 {
-    internal enum DependencyAction { None, Checking, Subscribe, Download, Downloading, Enable, Restart, Retry, Unavailable }
+    internal enum DependencyAction { None, Checking, Subscribe, Download, Downloading, Enable, PendingReload, Restart, Retry, Unavailable }
 
     internal sealed class WorkshopMod
     {
@@ -63,6 +63,9 @@ namespace CommunityPatch
         // Only a combined action in this menu can request activation. A Steam
         // page visit, external subscription or unrelated download never does.
         readonly Dictionary<ulong,Row> requested = new Dictionary<ulong,Row>();
+        // A successful individual Enable writes the manifest immediately, but the
+        // player can select more rows before starting a single discovery pass.
+        readonly HashSet<ulong> pendingReload = new HashSet<ulong>();
         readonly HashSet<ulong> seen = new HashSet<ulong>(), changedHere = new HashSet<ulong>();
         readonly Queue<ulong> queue = new Queue<ulong>();
         readonly List<Row> required = new List<Row>();
@@ -162,6 +165,7 @@ namespace CommunityPatch
             }
             foreach (var id in requested.Keys.Where(id=>!parents.ContainsKey(id) || !known.ContainsKey(id)).ToArray())
                 requested.Remove(id);
+            pendingReload.RemoveWhere(id => !parents.ContainsKey(id) || !known.ContainsKey(id));
             if (incomplete || known.Count != seen.Count)
                 required.Add(new Row(0,"","",DependencyAction.Retry));
             UpdateRows(now);
@@ -215,6 +219,8 @@ namespace CommunityPatch
                 }
             }
             var action = source.Inspect(row.Id);
+            if (action == DependencyAction.None && pendingReload.Contains(row.Id)) return DependencyAction.PendingReload;
+            if (action != DependencyAction.None) pendingReload.Remove(row.Id);
             if (now < row.Deadline && (action == DependencyAction.Subscribe || action == DependencyAction.Download))
                 return DependencyAction.Downloading;
             if (action == DependencyAction.Subscribe || action == DependencyAction.Download)
@@ -251,14 +257,17 @@ namespace CommunityPatch
 
         // Keep the same snapshot between redraws. A newly finished download or
         // another discovery must invalidate a press, even if the count is equal.
-        internal Row[] EnableCandidates(Row[] previous)
+        internal Row[] EnableCandidates(Row[] previous) => Candidates(previous,DependencyAction.Enable);
+        internal Row[] ReloadCandidates(Row[] previous) => Candidates(previous,DependencyAction.PendingReload);
+
+        Row[] Candidates(Row[] previous,DependencyAction action)
         {
             int count = 0;
             foreach (var row in Rows)
             {
-                if (row.Action != DependencyAction.Enable) continue;
+                if (row.Action != action) continue;
                 if (previous == null || count >= previous.Length || previous[count] != row)
-                    return Rows.Where(r => r.Action == DependencyAction.Enable).ToArray();
+                    return Rows.Where(r => r.Action == action).ToArray();
                 count++;
             }
             if (count == 0) return Array.Empty<Row>();
@@ -270,13 +279,35 @@ namespace CommunityPatch
             if (displayed == null || displayed.Length == 0 || EnableCandidates(displayed) != displayed) return null;
             // Choose rechecks the native selection and the installation immediately
             // before each write. Leave unsuccessful items available for retry.
-            var added = new HashSet<ulong>();
             foreach (var row in displayed)
             {
                 if (row.Action != DependencyAction.Enable) continue;
                 Choose(row,DependencyAction.Enable,now);
-                if (row.Action == DependencyAction.Restart) added.Add(row.Id);
             }
+            // Include earlier individual choices, without writing them twice.
+            return ReloadEnabled(ReloadCandidates(null),now);
+        }
+
+        internal ReloadPlan ReloadEnabled(Row[] displayed,float now)
+        {
+            if (displayed == null || displayed.Length == 0 || ReloadCandidates(displayed) != displayed ||
+                query != null || generation < 0) return null;
+            var added = new HashSet<ulong>();
+            try
+            {
+                if (source.SelectionChanged) { generation = -1; return null; }
+                foreach (var row in displayed)
+                {
+                    if (!pendingReload.Contains(row.Id)) continue;
+                    row.Action = Current(row,now);
+                    if (row.Action == DependencyAction.PendingReload) added.Add(row.Id);
+                }
+            }
+            catch (Exception) { Failed(); return null; }
+            // Consume once. A failed reload keeps the existing restart fallback.
+            foreach (var row in displayed)
+                if (added.Contains(row.Id)) row.Action = DependencyAction.Restart;
+            pendingReload.ExceptWith(added);
             return added.Count == 0 ? null : new ReloadPlan(known,added);
         }
 
@@ -351,7 +382,8 @@ namespace CommunityPatch
                 else if (source.Enable(row.Id))
                 {
                     changedHere.Add(row.Id);
-                    row.Action = DependencyAction.Restart;
+                    pendingReload.Add(row.Id);
+                    row.Action = DependencyAction.PendingReload;
                 }
                 else row.Error = true;
                 nextCheck = now;

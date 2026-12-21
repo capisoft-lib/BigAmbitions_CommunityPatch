@@ -1,4 +1,4 @@
-[b]Community Patch 1.0.0[/b] helps you avoid opening a save before your mods are ready. If the main menu appears while Big Ambitions is still loading mods, [b]Continue[/b], [b]Load Game[/b] and [b]Start New Game[/b] wait for the results. You can still open the Mods menu.
+[b]Community Patch 1.0.1[/b] helps you avoid opening a save before your mods are ready. The main menu opens while mods are still loading. [b]Continue[/b], [b]Load Game[/b] and [b]Start New Game[/b] wait for the results. You can still open the Mods menu.
 
 [h2]Watch the first launch and a full startup[/h2]
 {{DEMO_VIDEO_URL}}
@@ -29,7 +29,8 @@ Each bar has its own count and percentage. The report stays open when loading en
 Community Patch follows the requirements that enabled Workshop mods declare on Steam, including dependencies of dependencies, whatever the author. A shared library appears once. Hover over it to see its Steam ID and which mods need it. Undeclared requirements may be missing from the report.
 
 [list]
-[*][b]Installed but disabled[/b] — Choose [b]Enable all dependencies[/b] to enable the installed requirements shown in the report. The number in brackets counts unique items. The Workshop check starts again and the game retries the affected mods while keeping working mods active. To enable just one, choose [b]Enable[/b] on its row and restart when prompted.
+[*][b]Installed but disabled[/b] — Choose [b]Enable[/b] next to each dependency you want. After the first one is enabled, [b]Reload mods[/b] appears at the bottom of the report. Click it when you’re done to load your selection and retry the affected mods in one pass.
+[*][b]Enable all dependencies[/b] activates all remaining installed requirements and starts the reload immediately, including any you enabled individually. Mods already running stay active.
 [*][b]Not subscribed[/b] — Open [b]View on Steam[/b] to review the mod without subscribing. Choose [b]Subscribe & enable[/b] if you want to install it.
 [*][b]Subscribed but missing files[/b] — Choose [b]Download & enable[/b]. Stay in the report to see download progress when Steam provides it.
 [/list]

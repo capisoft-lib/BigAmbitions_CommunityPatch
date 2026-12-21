@@ -394,7 +394,7 @@ internal static class Tests
         fake.WriteFails = false;
         Check(advisor.EnableDownloaded(7)==null,"do not repeat a failed activation automatically");
         advisor.Choose(library,DependencyAction.Enable,7);
-        Check(!library.Error && library.Action==DependencyAction.Restart,"successful retry after a failed write");
+        Check(!library.Error && library.Action==DependencyAction.PendingReload,"successful retry offers a reload after a failed write");
         fake.Roots = new ulong[]{6};
         Scan(2,8);
         Check(rows.Count==2 && rows[0].Action==DependencyAction.Unavailable && rows[1].Action==DependencyAction.Retry,
@@ -504,6 +504,72 @@ internal static class Tests
         Check(advisor.EnableDownloaded(9)==null,"a failed subscription grants no activation for a later installation");
     }
 
+    static void TestManualReload()
+    {
+        var fake = new FakeWorkshop();
+        fake.Mods[1] = new WorkshopMod(1,"Vehicle",3,4,5);
+        fake.Mods[2] = new WorkshopMod(2,"Other mod",4);
+        for (ulong id=3;id<=5;id++)
+        {
+            fake.Mods[id] = new WorkshopMod(id,"Library "+id);
+            fake.States[id] = DependencyAction.Enable;
+        }
+        var advisor = new DependencyAdvisor(fake);
+        void Scan(int session,float now)
+        {
+            for (int i=0;i<5;i++) advisor.Poll(session,now);
+        }
+        void Enable(ulong id,float now) =>
+            advisor.Choose(advisor.Rows.Single(row=>row.Id==id),DependencyAction.Enable,now);
+        Scan(1,0);
+        fake.FailingId = 3;
+        Enable(3,0);
+        Check(advisor.ReloadCandidates(null).Length==0,"a failed individual Enable never offers Reload mods");
+        fake.FailingId = 0;
+        Enable(3,1);
+        var first = advisor.ReloadCandidates(null);
+        Check(first.Length==1 && first[0].Id==3 && !first[0].Error &&
+            advisor.EnableDownloaded(1)==null,"first successful Enable offers reload without starting one");
+        Scan(1,2);
+        Check(advisor.ReloadCandidates(first)==first,"pending selection survives polling");
+        Enable(4,2);
+        Check(advisor.ReloadEnabled(first,2)==null,"stale button cannot include an extra selection");
+        var both = advisor.ReloadCandidates(first);
+        Scan(2,3);
+        Check(advisor.ReloadEnabled(both,3)==null,"stale press cannot cross a Workshop rescan");
+        both = advisor.ReloadCandidates(null);
+        var plan = advisor.ReloadEnabled(both,3);
+        Check(plan.Added.OrderBy(id=>id).SequenceEqual(new ulong[]{3,4}) &&
+            plan.Dependents.OrderBy(id=>id).SequenceEqual(new ulong[]{1,2}) &&
+            fake.Enabled.SequenceEqual(new ulong[]{3,4}) && fake.Downloads.Count==0 && fake.Subscribed.Count==0,
+            "reload groups only selected IDs and their affected mods without extra writes or subscriptions");
+        Check(advisor.ReloadEnabled(both,3)==null && advisor.ReloadCandidates(null).Length==0 &&
+            both.All(r=>r.Action==DependencyAction.Restart),"one reload per selection with a restart fallback");
+        advisor.Loaded(plan);
+        Scan(2,4);
+        Check(advisor.Rows.Single().Id==5,"verified reload clears only the selected requirements");
+        Enable(5,5);
+        var last = advisor.ReloadCandidates(null);
+        fake.SelectionChanged = true;
+        Check(advisor.ReloadEnabled(last,5)==null,"external menu change invalidates a manual reload");
+        fake.States[5]=DependencyAction.Enable;
+        Scan(3,6);
+        Check(advisor.ReloadCandidates(null).Length==0,"disabled requirement no longer queued");
+        Enable(5,7);
+        fake.States[5]=DependencyAction.Download;
+        Check(advisor.ReloadEnabled(advisor.ReloadCandidates(null),7)==null &&
+            advisor.Rows.Single().Action==DependencyAction.Download,"missing files prevent stale reload without downloading");
+        fake.States[3]=fake.States[5]=DependencyAction.Enable;
+        Scan(3,8);
+        Enable(3,8);
+        var bulk = advisor.EnableAll(advisor.EnableCandidates(null),8);
+        Check(bulk.Added.OrderBy(id=>id).SequenceEqual(new ulong[]{3,5}) &&
+            advisor.ReloadCandidates(null).Length==0,"Enable all includes earlier individual selections in one reload");
+        Check(WindowText.All.Count==22 && WindowText.All.Values.All(w=>
+            w.Dependencies.Enabled!=w.Dependencies.Restart && w.Dependencies.Reload!=w.Dependencies.EnableAll),
+            "all 22 locales distinguish enabled, restart and reload actions");
+    }
+
     static void TestEnableAll()
     {
         TestDownloadActivation();
@@ -596,6 +662,7 @@ internal static class Tests
         TestInstaller(args[0],Path.Combine(args[1],"Setup"));
         TestReadiness();
         TestDependencies();
+        TestManualReload();
         TestEnableAll();
         TestTargets();
         Console.WriteLine("PASS "+checks+" checks");
